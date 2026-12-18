@@ -76,3 +76,8 @@ class StatusIn(BaseModel):
 class AiAsk(BaseModel):
     question: str
     branch_id: Optional[str] = None
+    history: Optional[list[dict[str, Any]]] = None
+    context: Optional[dict[str, Any]] = None
+
+
+AiChat = AiAsk

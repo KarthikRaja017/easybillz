@@ -143,10 +143,31 @@ JSON: `{report, range, rows, total}`. `format=csv` returns a CSV download.
 
 ## AI assistant
 
-`POST /api/ai/ask {question, branch_id?}` →
-`{answer, data, chart{type, labels, values}, engine: "rule-based",
-label, llm_configured}`. Grounded in tenant data only (revenue, profitable
-dishes, low stock, food-cost %, wastage, month comparison, …).
+All roles may use it; topics are restricted per role server-side (cashier:
+sales/payments/customers/menu/tables; kitchen: inventory/kitchen/menu/
+wastage; waiter: orders/tables/customers/feedback/menu; owner/manager/
+super-admin view-as: everything). Every query is audit-logged (`ai.query`)
+and org/branch scoped. See `docs/ai-assistant.md`.
+
+| Method | Endpoint | Notes |
+|---|---|---|
+| POST | `/api/ai/chat` | `{question, branch_id?, history?: [{role, text}], context?}` → chat response below |
+| POST | `/api/ai/ask` | Back-compat alias of `/ai/chat` (same body/response) |
+| POST | `/api/ai/export` | Same body → `text/csv` attachment; re-runs the query server-side, never trusts client numbers |
+| GET | `/api/ai/status` | `{llm_configured, engine, label, suggestions[]}` (role-aware suggestions) |
+
+Chat response: `{answer, engine: "rule-based"|"llm", label, llm_configured,
+intent, follow_ups[], context{intent, period_label, start, end, branch_id,
+branch_name, entity, metric, chart_type}, report{title, subtitle,
+kpis[{label, value, format, delta_percent}], table{columns, rows},
+chart{type, labels, values, money}|null, insights[]}, data{…legacy keys…},
+chart{type, labels, values}|null, csv{filename, content}|null}`.
+Pass `context` back for follow-ups ("and last month?", "only for Anna Nagar",
+"show as chart", "export this", "top 10 instead", "compare with previous").
+Without `AI_API_KEY` the built-in grounded query engine answers and
+`engine` is `"rule-based"`; with a key an OpenAI-compatible LLM answers via
+the same authorized data tools, falling back to the built-in engine (with
+honest `engine`) on any failure.
 
 ## Subscription & super admin
 

@@ -12,7 +12,7 @@
 ┌────────────────────────────┐                        │  auth · permissions ·      │
 │  Guest phone (QR menu)     │ ── public /api/public ─▶│  tenancy · billing/GST ·   │
 └────────────────────────────┘                        │  KOT · inventory · reports │
-                                                      │  AI (rule-based) · audit   │
+                                                      │  AI query engine/LLM tools · audit   │
                                                       └─────────────┬──────────────┘
                                                                     │ SQLAlchemy 2.x
                                                       ┌─────────────▼──────────────┐
@@ -109,3 +109,17 @@ status changes broadcast `order.payment` / `order.status`. Endpoints:
 - **Email:** password-reset sending is a background-task hook awaiting
   SMTP/Resend wiring; reset tokens are only exposed with
   `EXPOSE_RESET_TOKEN=true` (dev/test).
+
+## AI assistant
+
+`app/services/ai.py` is a grounded query engine over tenant rows: it parses
+intent, period (today/yesterday/week/month/last-N-days/custom ranges),
+branch and named entities (items, categories, employees, customers,
+suppliers), then runs authorized handlers that return a narrative plus a
+report card (KPIs/table/chart/insights), follow-up suggestions and a
+conversation `context` the client passes back. Role restrictions are
+enforced per intent before any data is read; every query is audit-logged
+(`ai.query`). When `AI_API_KEY` is configured, an OpenAI-compatible LLM
+answers through tool/function calls mapped to the same handlers — it never
+touches the database — and any LLM failure falls back to the built-in
+engine with an honest `engine` field. Details: `docs/ai-assistant.md`.

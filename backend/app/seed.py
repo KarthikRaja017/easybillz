@@ -233,6 +233,169 @@ def seed(db=None):
             db.add(Wastage(org_id=org.id, branch_id=b1.id, ingredient_id=ingredients["Tomato"].id,
                            quantity=D(2), reason="Spoiled", cost=D(80)))
             db.commit()
+
+        # ---- AI/demo enrichment (idempotent; each module guarded) ----
+        now = datetime.now(timezone.utc)
+        today = now.date()
+        employees = db.query(Employee).filter_by(org_id=org.id).all()
+        # attendance + shifts: today and the previous 6 days
+        for emp in employees:
+            for days_ago in range(6, -1, -1):
+                day = (today - timedelta(days=days_ago)).isoformat()
+                status = "absent" if (days_ago == 0 and emp.name == "Lakshmi Devi") else "present"
+                get_or_create(db, Attendance, org_id=org.id, employee_id=emp.id, date=day,
+                              defaults=dict(branch_id=b1.id, status=status,
+                                            check_in=f"{day}T09:0{days_ago % 6}:00",
+                                            check_out=f"{day}T17:30:00"))
+                get_or_create(db, Shift, org_id=org.id, employee_id=emp.id, date=day,
+                              defaults=dict(branch_id=b1.id, start_time="09:00",
+                                            end_time="17:00", role=emp.role))
+        # feedback
+        if db.query(Feedback).filter_by(org_id=org.id).count() == 0:
+            comments = [(5, "Butter chicken was excellent, quick service!"),
+                        (5, "Best biryani in Anna Nagar."), (4, "Good food, slightly crowded."),
+                        (5, "Paneer tikka is a must try."), (4, "Nice ambience, fair prices."),
+                        (3, "Food was good but service was slow at peak hour."),
+                        (5, "Loved the masala chai and garlic naan."),
+                        (4, "Consistent taste every visit."), (5, "Great family dinner spot."),
+                        (4, "Delivery was on time and hot."), (2, "Waited too long for the bill."),
+                        (5, "Staff were courteous and helpful.")]
+            for i, (rating, comment) in enumerate(comments):
+                cust = customers[i % len(customers)]
+                db.add(Feedback(org_id=org.id, branch_id=b1.id if i % 3 else b2.id,
+                                customer_id=cust.id, customer_name=cust.name,
+                                rating=rating, comment=comment,
+                                created_at=now - timedelta(days=i * 2, hours=3)))
+        # stock batches with expiry (some expiring soon, one expired)
+        for code, ing_name, qty, expiry_days in [
+                ("B-MILK-01", "Milk", 4, 2), ("B-CREAM-01", "Cream", 3, -1),
+                ("B-PANEER-01", "Paneer", 10, 5), ("B-CHICKEN-01", "Chicken", 15, 3),
+                ("B-TOMATO-01", "Tomato", 12, 6), ("B-RICE-01", "Basmati Rice", 40, 90)]:
+            ing = ingredients[ing_name]
+            get_or_create(db, StockBatch, org_id=org.id, batch_code=code,
+                          defaults=dict(branch_id=b1.id, ingredient_id=ing.id,
+                                        quantity=D(qty), cost_per_unit=ing.cost_per_unit,
+                                        expiry_date=(today + timedelta(days=expiry_days)).isoformat(),
+                                        supplier_id=suppliers["Fresh Farms Wholesale"].id))
+        # extra wastage entries with reasons
+        if db.query(Wastage).filter_by(org_id=org.id).count() < 5:
+            for days_ago, ing_name, qty, reason in [
+                    (3, "Milk", 2, "Expired"), (6, "Chicken", 1.5, "Spoiled"),
+                    (9, "Onion", 3, "Damaged in storage"), (14, "Cream", 1, "Expired"),
+                    (20, "Tomato", 2.5, "Spoiled")]:
+                ing = ingredients[ing_name]
+                db.add(Wastage(org_id=org.id, branch_id=b1.id, ingredient_id=ing.id,
+                               quantity=D(qty), reason=reason,
+                               cost=D(qty) * D(ing.cost_per_unit),
+                               created_at=now - timedelta(days=days_ago)))
+        # purchases: pending PO, recent GRN, unpaid + partial invoices
+        if db.query(PurchaseInvoice).filter_by(org_id=org.id).count() < 3:
+            dairy_items = [{"ingredient_id": ingredients["Milk"].id, "name": "Milk",
+                            "quantity": 50, "unit_price": 60},
+                           {"ingredient_id": ingredients["Cream"].id, "name": "Cream",
+                            "quantity": 10, "unit_price": 240}]
+            db.add(PurchaseOrder(org_id=org.id, branch_id=b1.id, po_number="PO-0002",
+                                 supplier_id=suppliers["Dairy Fresh Co"].id, status="sent",
+                                 items=dairy_items, subtotal=D(5400), gst_amount=D(270),
+                                 total=D(5670),
+                                 expected_date=(today + timedelta(days=2)).isoformat()))
+            db.add(GRN(org_id=org.id, branch_id=b1.id, grn_number="GRN-0002",
+                       supplier_id=suppliers["Spice Traders India"].id,
+                       items=[{"ingredient_id": ingredients["Mixed Spices"].id,
+                               "name": "Mixed Spices", "quantity": 5, "unit_price": 400}],
+                       total=D(2000), created_at=now - timedelta(days=4)))
+            db.add(PurchaseInvoice(org_id=org.id, branch_id=b1.id, invoice_number="INV-1002",
+                                   supplier_id=suppliers["Dairy Fresh Co"].id,
+                                   subtotal=D(5400), gst_amount=D(270), total=D(5670),
+                                   paid_amount=D(0), status="unpaid",
+                                   due_date=(today + timedelta(days=5)).isoformat(),
+                                   created_at=now - timedelta(days=3)))
+            db.add(PurchaseInvoice(org_id=org.id, branch_id=b1.id, invoice_number="INV-1003",
+                                   supplier_id=suppliers["Spice Traders India"].id,
+                                   subtotal=D(2000), gst_amount=D(100), total=D(2100),
+                                   paid_amount=D(1000), status="partial",
+                                   due_date=(today + timedelta(days=9)).isoformat(),
+                                   created_at=now - timedelta(days=4)))
+            db.add(SupplierPayment(org_id=org.id, branch_id=b1.id,
+                                   supplier_id=suppliers["Spice Traders India"].id,
+                                   amount=D(1000), method="bank_transfer",
+                                   reference="UTR-DEMO-1003"))
+        # pending expense approvals
+        if db.query(Expense).filter_by(org_id=org.id, status="pending").count() == 0:
+            db.add(Expense(org_id=org.id, branch_id=b1.id,
+                           category_id=exp_cats["Maintenance"].id, category_name="Maintenance",
+                           title="Fridge repair", amount=D(7500), status="pending",
+                           created_at=now - timedelta(days=1)))
+            db.add(Expense(org_id=org.id, branch_id=b2.id,
+                           category_id=exp_cats["Marketing"].id, category_name="Marketing",
+                           title="Local newspaper ad", amount=D(3000), status="pending",
+                           created_at=now - timedelta(days=2)))
+        # orders: created_by attribution, coupon usage, dues + a refund
+        all_orders = db.query(Order).filter_by(org_id=org.id).order_by(Order.created_at).all()
+        if all_orders and all(o.created_by is None for o in all_orders):
+            creators = [users["waiter"].id, users["cashier"].id, users["manager"].id]
+            for i, o in enumerate(all_orders):
+                o.created_by = creators[i % len(creators)]
+        if all_orders and not any(o.coupon_code for o in all_orders):
+            discounted = [o for o in all_orders if D(o.discount_amount) > 0][:12]
+            for i, o in enumerate(discounted):
+                o.coupon_code = "WELCOME10" if i % 2 == 0 else "FLAT100"
+            for code in ("WELCOME10", "FLAT100"):
+                coupon = db.query(Coupon).filter_by(org_id=org.id, code=code).first()
+                if coupon:
+                    coupon.used_count = sum(1 for o in discounted if o.coupon_code == code)
+        if all_orders and not any(o.payment_status in ("unpaid", "partial")
+                                  for o in all_orders):
+            for i, (status, paid_frac) in enumerate([("unpaid", 0), ("partial", 0.5)]):
+                lines = price_lines(db, org.id, b1.id,
+                                    [{"product_id": products["Butter Chicken"].id, "quantity": 2},
+                                     {"product_id": products["Butter Naan"].id, "quantity": 4}])
+                totals = compute_totals(lines, 0, 0)
+                db.add(Order(org_id=org.id, branch_id=b1.id,
+                             order_number=f"EB-DUE-{i + 1}", order_type="dine_in",
+                             status="completed", customer_id=customers[i].id,
+                             customer_name=customers[i].name, items=lines,
+                             paid_amount=(totals["total"] * D(str(paid_frac))).quantize(D("0.01")),
+                             payment_status=status, source="pos",
+                             created_by=users["cashier"].id,
+                             created_at=now - timedelta(days=i + 1),
+                             inventory_deducted=True, **totals))
+        if all_orders and db.query(Payment).filter_by(org_id=org.id, kind="refund").count() == 0:
+            target = all_orders[-1]
+            target.refunded_amount = D(150)
+            db.add(Payment(org_id=org.id, branch_id=target.branch_id, order_id=target.id,
+                           amount=D(-150), method="upi", kind="refund",
+                           reference="Customer complaint — cold food",
+                           created_at=now - timedelta(days=1)))
+        # loyalty transactions
+        if db.query(LoyaltyTransaction).filter_by(org_id=org.id).count() == 0:
+            for cust in customers:
+                if cust.loyalty_points:
+                    db.add(LoyaltyTransaction(org_id=org.id, branch_id=b1.id,
+                                              customer_id=cust.id,
+                                              points=cust.loyalty_points,
+                                              reason="Earned on orders"))
+        # table occupancy snapshot
+        branch_tables = [t for t in tables if t.branch_id == b1.id]
+        if branch_tables and all(t.status == "available" for t in tables):
+            for t in branch_tables[:3]:
+                t.status = "occupied"
+            branch_tables[3].status = "reserved"
+            branch_tables[4].status = "cleaning"
+        # active kitchen tickets (one delayed)
+        if db.query(KitchenTicket).filter_by(org_id=org.id).count() == 0 and all_orders:
+            recent = all_orders[-3:]
+            for i, (order, status, age_min) in enumerate(
+                    [(recent[0], "pending", 45), (recent[1], "preparing", 12),
+                     (recent[2], "ready", 25)]):
+                db.add(KitchenTicket(
+                    org_id=org.id, branch_id=order.branch_id, order_id=order.id,
+                    order_number=order.order_number,
+                    station_id=stations["main"].id, station_name="Main Kitchen",
+                    status=status, items=order.items,
+                    priority="high" if status == "pending" else "normal",
+                    created_at=now - timedelta(minutes=age_min)))
+        db.commit()
         return {"org_id": org.id, "branches": [b1.code, b2.code],
                 "users": [u.email for u in users.values()]}
     finally:

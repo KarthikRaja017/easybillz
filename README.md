@@ -36,7 +36,7 @@ rule-based AI assistant, subscriptions and a super-admin console.
 | Employees | Team, attendance, shifts, audit log |
 | Customers | CRM, visit/spend history, loyalty ledger, segments, feedback, coupons |
 | Reports | Daily/monthly sales, GST, item/category sales, P&L, expenses, inventory, purchases, employees, branches — charted + CSV export |
-| AI Assistant | Grounded, rule-based analytics over the tenant's own data (revenue, profitable dishes, low stock, food-cost %, wastage, month comparison). Labelled honestly — not a generative LLM; an LLM hook is env-gated |
+| AI Assistant | Chat over the tenant's own data — sales/AOV any period, items & categories, profit/P&L, expenses, inventory, purchases, employees, customers, branches, payments, GST, peak hours, kitchen/tables, 'why' explanations, follow-ups and CSV export. Built-in grounded query engine by default (labelled honestly, not a generative LLM); optional LLM via `AI_API_KEY` answering through the same verified data tools. Role-restricted topics, audit-logged. See `docs/ai-assistant.md` |
 | Subscription | Starter ₹999/mo, Growth ₹1,999/mo, Pro ₹3,499/mo by default (annual = 10× monthly). **Prices are stored in the DB and owner-adjustable** in Super Admin → Plans |
 | Super Admin | Tenants (suspend/activate, plan), plans, subscription payments, analytics/MRR, feature flags, audit log, audit-logged view-as |
 
@@ -102,7 +102,7 @@ Root `.env.example` documents everything. Backend (`backend\.env`):
 - `SEED_PASSWORD` — seed account password (dev/demo)
 - `CORS_ORIGINS` — comma-separated frontend origins
 - `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` — payment gateway (see blockers)
-- `LLM_API_KEY` / `LLM_MODEL` — optional future LLM hook for the AI assistant
+- `AI_API_KEY` / `AI_BASE_URL` / `AI_MODEL` — optional LLM for the AI assistant (OpenAI-compatible; `LLM_API_KEY`/`LLM_MODEL` still honoured as aliases). Works without a key — see `docs/ai-assistant.md`
 - `EXPOSE_RESET_TOKEN` — dev/test only, exposes reset tokens in API responses
 
 Frontend (`frontend\.env.local`): `NEXT_PUBLIC_API_URL` (backend base URL,
@@ -146,8 +146,10 @@ success:
 5. **Legal pages** — terms/privacy/refund policies for the SaaS and GST
    invoice compliance should be reviewed by Indian counsel/accountant
    before charging customers.
-6. **AI assistant** is rule-based analytics (labelled in UI/API), not a
-   generative LLM, until `LLM_API_KEY` integration is built.
+6. **AI assistant** answers from real tenant data either way: the built-in
+   query engine by default (labelled in UI/API, not a generative LLM), or an
+   LLM when the owner sets `AI_API_KEY` in `backend/.env` (tool-grounded,
+   falls back to the built-in engine on any LLM failure).
 
 ## Docs
 
@@ -155,6 +157,7 @@ success:
 - `docs/architecture.md` — system architecture
 - `docs/erd.md` — entity-relationship diagram (Mermaid)
 - `docs/api.md` — endpoint summary
+- `docs/ai-assistant.md` — AI assistant capabilities, examples, LLM setup
 - `docs/deployment.md` — deployment & go-live checklist
 - `screenshots-ui/` — UI screenshots at 1440×900 and 390×844
 

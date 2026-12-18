@@ -22,7 +22,7 @@ MATRIX = {
     "coupons":    {"read": {"manager", "cashier"}, "write": {"manager"}},
     "feedback":   {"read": {"manager"}, "write": {"manager", "cashier", "waiter"}},
     "reports":    {"read": {"manager"}},
-    "ai":         {"read": {"manager"}},
+    "ai":         {"read": {"manager", "cashier", "kitchen", "waiter"}},  # intents restricted per role in services/ai.py
     "audit":      {"read": {"manager"}},
     "subscription": {"read": {"manager"}, "write": set()},
 }

@@ -28,7 +28,7 @@ export const NAV: { href: string; label: string; icon: typeof LayoutDashboard; r
   { href: "/customers", label: "Customers", icon: HeartHandshake, roles: ["owner", "manager", "cashier", "super_admin"], color: "text-rose-600 bg-rose-50" },
   { href: "/coupons", label: "Coupons", icon: TicketPercent, roles: ["owner", "manager", "super_admin"], color: "text-fuchsia-600 bg-fuchsia-50" },
   { href: "/reports", label: "Reports", icon: BarChart3, roles: ["owner", "manager", "super_admin"], color: "text-cyan-600 bg-cyan-50" },
-  { href: "/ai-assistant", label: "AI Assistant", icon: Sparkles, roles: ["owner", "manager", "super_admin"], color: "text-brand bg-brand-soft" },
+  { href: "/ai-assistant", label: "AI Assistant", icon: Sparkles, roles: ["owner", "manager", "cashier", "kitchen", "waiter", "super_admin"], color: "text-brand bg-brand-soft" },
   { href: "/branches", label: "Branches", icon: Building2, roles: ["owner", "super_admin"], color: "text-blue-600 bg-blue-50" },
   { href: "/subscription", label: "Subscription", icon: CreditCard, roles: ["owner", "super_admin"], color: "text-orange-600 bg-orange-50" },
   { href: "/settings", label: "Settings", icon: Settings, roles: ["owner", "manager", "cashier", "kitchen", "waiter", "super_admin"], color: "text-slate-600 bg-slate-100" },
