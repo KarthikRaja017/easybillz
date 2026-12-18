@@ -16,6 +16,7 @@ per intent (see ROLE_INTENTS) before any data is read.
 """
 import csv as csv_mod
 import difflib
+import hashlib
 import io
 import json
 import re
@@ -61,6 +62,12 @@ ROLE_TOPICS = {
                "menu items", "peak hours", "order types"],
 }
 PROFIT_GUARDED = {"item_performance", "item_detail", "category_performance"}
+# Conversational intents carry no report (report=None) and are allowed for
+# every role. "greeting" covers hellos and goodbyes, "thanks" gratitude and
+# praise, "smalltalk" how-are-you / who-are-you style chat. "clarify" is the
+# assistant asking a quick-reply question back instead of guessing.
+CONVERSATIONAL_INTENTS = {"greeting", "thanks", "smalltalk"}
+NO_REPORT_INTENTS = CONVERSATIONAL_INTENTS | {"clarify"}
 
 SUGGESTIONS = [
     "What is my revenue this month?",
@@ -343,6 +350,8 @@ FOLLOW_UPS = {
     "unknown": ["Revenue this month", "Top items by profit", "What is low in stock?",
                 "Compare branches"],
     "restricted": [],
+    # conversational / clarify follow-ups are role suggestions, set by handlers
+    "greeting": [], "thanks": [], "smalltalk": [], "clarify": [],
 }
 
 
@@ -365,6 +374,7 @@ class Q:
     chart_type: str = None
     question: str = ""
     entity_is_search: bool = False
+    clarify_kind: str = None  # report | compare | details | branch
     _cache: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self):
@@ -425,6 +435,12 @@ class Q:
 
 
 def result(q, intent, answer, rep, data=None, follow_ups=None):
+    if rep is None:
+        # conversational / clarify answers: text only, no report card
+        return {"intent": intent, "answer": answer, "report": None,
+                "data": data or {},
+                "follow_ups": follow_ups if follow_ups is not None
+                else [f for f in FOLLOW_UPS.get(intent, [])][:4]}
     if q.chart_type == "table":
         rep = {**rep, "chart": None}
     elif q.chart_type in ("bar", "line", "donut") and rep.get("chart"):
@@ -512,6 +528,111 @@ def extract_metric(q, default=None):
     if has(q, "revenue", "sales value", "value"):
         return "revenue"
     return default
+
+
+# ------------------------------------------- conversation / clarification ---
+def _norm(q):
+    return re.sub(r"^[\s!.?,]+|[\s!.?,]+$", "", (q or "").strip().lower())
+
+
+_THANKS_RE = re.compile(
+    r"^(ok(ay)? |great |awesome |perfect |nice |cool |wow |alright )?"
+    r"(thank(s| you)( so much| a lot| very much| again)?|thx|ty)"
+    r"( for (that|this|your help|the help|helping( me)?|everything))?$")
+_PRAISE_RE = re.compile(
+    r"^(great|awesome|perfect|nice|cool|excellent|amazing|wonderful|superb|"
+    r"fantastic|good job|great job|well done|nice work|love it)$")
+_GREETING_RE = re.compile(
+    r"^(hi|hello|hey|hiya|namaste|vanakkam|good (morning|afternoon|evening|day))"
+    r"( there| team| everyone| all| easybillz| assistant| muse)?$|"
+    r"^(nice|pleased|glad) to meet you$")
+_BYE_RE = re.compile(
+    r"^(bye|goodbye|good bye|see you( later| soon)?|see ya|good night|gtg|"
+    r"got to go|that'?s all( for now)?|talk (to you )?later)$")
+_SMALLTALK_RES = [re.compile(p) for p in (
+    r"\bhow are you\b", r"\bhow'?s it going\b", r"\bhow is it going\b",
+    r"\bhow do you feel\b", r"\bare you (ok|okay|alright|fine)\b",
+    r"\bwhat'?s up\b", r"^sup$", r"\bhow was your day\b",
+    r"\bwho are you\b", r"\bwhat('?s| is) your name\b",
+    r"\bare you (a )?(robot|human|ai|bot|real)\b", r"\bwhat are you\b",
+    r"\bhow old are you\b", r"\bwhere are you from\b",
+    r"\btell me about yourself\b", r"\bwhat'?s the weather\b",
+    r"\bweather (today|like|outside)\b",
+    r"\bi('?m| am) (bored|tired|happy|sad|hungry)\b",
+    r"\bdo you (like|love|eat|sleep)\b",
+)]
+
+
+def detect_conversation(q, detected=None):
+    """Greeting/thanks/smalltalk intent, or None.
+
+    Anchored patterns only fire when the greeting/thanks/bye is essentially
+    the whole message, and looser small-talk phrases only when no data
+    intent was detected — so "hi, what is revenue this month" and
+    "thanks, show top items" still go to the data handlers.
+    """
+    norm = _norm(q)
+    if not norm:
+        return None
+    if _THANKS_RE.match(norm) or _PRAISE_RE.match(norm):
+        return "thanks"
+    if _GREETING_RE.match(norm) or _BYE_RE.match(norm):
+        return "greeting"
+    if detected in (None, "unknown", "overview") and \
+            any(r.search(norm) for r in _SMALLTALK_RES):
+        return "smalltalk"
+    return None
+
+
+_METRIC_WORDS = ("revenue", "sales", "profit", "expense", "expenses", "stock",
+                 "customer", "customers", "payment", "payments", "gst", "tax",
+                 "item", "items", "menu", "attendance", "wastage", "purchase",
+                 "purchases", "discount", "discounts", "refund", "refunds",
+                 "dues", "loyalty", "feedback", "rating", "peak", "table",
+                 "tables", "kitchen", "order", "orders", "supplier",
+                 "suppliers", "employee", "employees", "salary", "inventory",
+                 "food cost", "margin", "aov", "coupon", "coupons")
+_PERIOD_TAIL = (r"( (for|in) )?(this month|last month|today|yesterday|this week|"
+                r"last week|last \d+ days|this year|last year)?")
+_CLARIFY_RES = [
+    ("branch", re.compile(
+        r"^(show me |give me |get me )?(a |the )?(branch|branches)"
+        r"( report| details| summary| data)?" + _PERIOD_TAIL + r"$|"
+        r"^(report|details|summary) for (the )?branch" + _PERIOD_TAIL + r"$")),
+    ("compare", re.compile(
+        r"^(compare|comparison|compare them|compare it|compare these|"
+        r"compare those|do a comparison|show( me)?( a)? comparison)$")),
+    ("details", re.compile(
+        r"^(show me |give me |get me |i want |i need |please )?"
+        r"(a |the |some |more |full )?(details|detailed report)"
+        + _PERIOD_TAIL + r"( please)?$")),
+    ("report", re.compile(
+        r"^(show me |give me |get me |i want |i need |please )?"
+        r"(a |the |some )?(report|data|analytics|insights|numbers)"
+        + _PERIOD_TAIL + r"( please)?$")),
+]
+
+
+def detect_clarify(q, detected=None):
+    """Clarify kind for genuinely ambiguous asks, or None.
+
+    Only fires when no metric/topic is named, so "sales report",
+    "compare branches" and "compare this month vs last month" keep their
+    existing intents.
+    """
+    norm = _norm(q)
+    if not norm or has(norm, "export", "download", "csv", "chart", "graph",
+                       "as a table"):
+        return None
+    for kind, pattern in _CLARIFY_RES:
+        if pattern.match(norm):
+            return kind
+    # e.g. "monthly report", "report for Anna Nagar branch": a report/details
+    # ask with no metric and no other detected topic.
+    if detected in ("unknown", "overview") and len(norm.split()) <= 8 and \
+            has(norm, "report", "details") and not has(norm, *_METRIC_WORDS):
+        return "details" if has(norm, "details") else "report"
+    return None
 
 
 # --------------------------------------------------------- intent routing ---
@@ -608,7 +729,7 @@ def detect_intent(q, ents):
         return "sales"
     if has(q, "help", "what can you do", "what can i ask", "options"):
         return "help"
-    if has(q, "summary", "overview", "overall", "hello", "hi", "hey"):
+    if has(q, "summary", "overview", "overall"):
         return "overview"
     return "unknown"
 
@@ -664,6 +785,53 @@ def daily_series(orders):
         series[key] += float(D(o.total))
         counts[key] += 1
     return [(k, round(series[k], 2), counts[k]) for k in sorted(series)]
+
+
+# ------------------------------------------------------- natural phrasing ---
+_OPENERS = ["Here's what I found — ", "Sure — ", "Got it. ",
+            "Happy to help with that. ", "Here's the picture: ",
+            "Let me pull that up for you. ", "Of course — ",
+            "Here's how it looks: "]
+_CLOSERS = ["\n\nWant me to dig deeper into any part of this?",
+            "\n\nAsk me for a different period or branch if that helps.",
+            "\n\nAnything else you'd like to check?",
+            "\n\nI can also break this down further — just ask.",
+            "\n\nLet me know if you'd like this as a chart, table or CSV."]
+# intents whose answers are already conversational / self-contained
+_NO_DECORATE = NO_REPORT_INTENTS | {"help", "unknown", "restricted", "overview"}
+
+
+def _pick(options, seed):
+    digest = int(hashlib.sha256(seed.encode()).hexdigest(), 16)
+    return options[digest % len(options)], digest
+
+
+def decorate_answer(out, question):
+    """Wrap a report answer in varied, natural phrasing.
+
+    Deterministic per (question, intent) so the same ask reads the same way
+    on retry, while different asks don't all sound identical. The handler's
+    own sentence — every number in it — is preserved verbatim; the headline
+    ₹ figure is bolded in place (the figure itself is unchanged).
+    """
+    if out["intent"] in _NO_DECORATE or not out.get("report"):
+        return out
+    answer = out["answer"]
+    seed = f"{(question or '').strip().lower()}|{out['intent']}"
+    opener, digest = _pick(_OPENERS, seed)
+    closer = _CLOSERS[(digest // len(_OPENERS)) % len(_CLOSERS)]
+    # bold the first ₹ figure (headline number) where present
+    answer = re.sub(r"(₹[\d,]+(?:\.\d+)?)", r"**\1**", answer, count=1)
+    parts = [opener + answer]
+    insights = (out["report"] or {}).get("insights") or []
+    for insight in insights:
+        if insight and insight not in out["answer"]:
+            parts.append(f"\n\n**In short:** {insight}")
+            break
+    parts.append(closer)
+    out = dict(out)
+    out["answer"] = "".join(parts)
+    return out
 
 
 # -------------------------------------------------------------- handlers ----
@@ -1824,8 +1992,10 @@ def h_help(q):
         "branch comparison", "payments mix, refunds & unpaid bills",
         "peak hours, order types, tables & kitchen", "GST summary",
         "'why' explanations vs previous period"]
-    answer = ("I answer questions from your live EasyBillz data. You can ask about: " +
-              "; ".join(topics) + ". Try: \"" + suggestions_for(q.role)[0] + "\"")
+    answer = ("Happy to help! I answer questions from your live EasyBillz data — "
+              "just ask in plain words. You can ask about: " +
+              "; ".join(topics) + ".\n\nFor example, try: **\"" +
+              suggestions_for(q.role)[0] + "\"**")
     rep = report("What you can ask", q.branch_name, [],
                  ["Topic"], [[t] for t in topics], None, [])
     return result(q, "help", answer, rep, {"topics": topics},
@@ -1835,9 +2005,11 @@ def h_help(q):
 def h_unknown(q):
     topics = ROLE_TOPICS.get(q.role) or ["revenue", "top items", "profit", "low stock",
                                          "expenses", "customers", "payments", "GST"]
-    answer = ("I could not match that to your EasyBillz data yet. I can answer about: " +
-              ", ".join(topics) +
-              ". For example: \"" + suggestions_for(q.role)[0] + "\"")
+    answer = ("Hmm, I couldn't quite match that to your EasyBillz data yet — "
+              "but I'm good with questions about " + ", ".join(topics) +
+              ".\n\nFor example, try: **\"" + suggestions_for(q.role)[0] +
+              "\"** — or add a period like \"this month\" or a branch name "
+              "and I'll take it from there.")
     rep = report("Try asking about", q.branch_name, [],
                  ["Topic"], [[t] for t in topics], None,
                  ["Tip: include a period like 'this month' or 'last 7 days', "
@@ -1848,12 +2020,163 @@ def h_unknown(q):
 
 def h_restricted(q, intent):
     topics = ROLE_TOPICS.get(q.role, [])
-    answer = (f"That information isn't available for your role ({q.role}). "
-              f"You can ask me about: {', '.join(topics)}.")
+    answer = (f"Sorry — that information isn't available for your role "
+              f"({q.role}), so I can't pull it up for you. "
+              f"But there's plenty I can help with: {', '.join(topics)}. "
+              f"Try one of the suggestions below.")
     rep = report("Not available for your role", q.branch_name, [],
                  ["You can ask about"], [[t] for t in topics], None, [])
     return result(q, "restricted", answer, rep, {"restricted_intent": intent},
                   follow_ups=suggestions_for(q.role)[:4])
+
+
+def _suggestion_list(role, limit=3):
+    return "\n".join(f"- \"{s}\"" for s in suggestions_for(role)[:limit])
+
+
+def h_greeting(q):
+    norm = _norm(q.question)
+    follow_ups = suggestions_for(q.role)[:4]
+    if _BYE_RE.match(norm):
+        answer = ("Goodbye for now! I'll be right here whenever you need a "
+                  "quick look at your numbers — revenue, stock, customers, "
+                  "you name it. Have a great day!")
+        return result(q, "greeting", answer, None, {}, follow_ups=follow_ups)
+    salutation = "Hello"
+    for phrase in ("good morning", "good afternoon", "good evening"):
+        if norm.startswith(phrase):
+            salutation = phrase.capitalize()
+            break
+    else:
+        if norm.startswith(("hi", "hey", "hiya")):
+            salutation = "Hi there"
+    answer = (f"{salutation}! Great to see you. I'm your **EasyBillz "
+              f"assistant** — I answer questions from your live restaurant "
+              f"data, in plain words. For example:\n\n"
+              f"{_suggestion_list(q.role)}\n\n"
+              f"What would you like to check first?")
+    return result(q, "greeting", answer, None, {}, follow_ups=follow_ups)
+
+
+def h_thanks(q):
+    answer = ("You're very welcome — glad that helped! Anything else you'd "
+              "like to check? Here are a few ideas:\n\n"
+              f"{_suggestion_list(q.role)}")
+    return result(q, "thanks", answer, None, {},
+                  follow_ups=suggestions_for(q.role)[:4])
+
+
+def h_smalltalk(q):
+    norm = _norm(q.question)
+    if re.search(r"\b(who are you|what('?s| is) your name|what are you|"
+                 r"tell me about yourself|are you (a )?(robot|human|ai|bot|real))\b",
+                 norm):
+        lead = ("I'm the **EasyBillz AI assistant** — your in-house helper "
+                "for restaurant numbers. I answer questions using your live "
+                "EasyBillz data (sales, items, stock, customers, payments "
+                "and more), and every figure I quote comes straight from "
+                "your own records.")
+    elif "weather" in norm:
+        lead = ("I don't have live weather, I'm afraid — but I can tell you "
+                "exactly how business is looking today, which is arguably "
+                "more useful!")
+    elif re.search(r"\bi('?m| am) (bored|tired|hungry)\b", norm):
+        lead = ("Sorry to hear that — hope the day picks up! A quick look at "
+                "today's numbers might help, or at least distract you for a "
+                "minute.")
+    else:  # how are you / what's up / how was your day …
+        lead = ("I'm doing well, thanks for asking! Ready to dig into your "
+                "restaurant numbers whenever you are.")
+    answer = (f"{lead}\n\nWant to start with one of these?\n\n"
+              f"{_suggestion_list(q.role)}")
+    return result(q, "smalltalk", answer, None, {},
+                  follow_ups=suggestions_for(q.role)[:4])
+
+
+def _short_branch_name(name):
+    return (name or "").split("—")[-1].strip() or name
+
+
+def h_clarify(q):
+    """Ask a quick-reply question instead of guessing at an ambiguous ask."""
+    kind = q.clarify_kind or "report"
+    period_label = q.period.label
+    if period_label in ("last 30 days",):
+        period_label = "this month"
+    branch_short = _short_branch_name(q.branch_name) \
+        if q.branch_id else None
+    if kind == "branch":
+        branches = q.branches()
+        if intent_allowed(q.role, "sales"):
+            follow_ups = [f"Revenue for {_short_branch_name(b.name)} branch "
+                          f"{period_label}" for b in branches[:3]]
+            options = [f"**Revenue** for {_short_branch_name(b.name)}"
+                       for b in branches[:3]]
+            if intent_allowed(q.role, "branch_comparison"):
+                follow_ups.append("Compare branches")
+                options.append("**Compare all branches**")
+        elif intent_allowed(q.role, "inventory_low"):
+            follow_ups = [f"What is low in stock at "
+                          f"{_short_branch_name(b.name)} branch?"
+                          for b in branches[:3]]
+            options = [f"**Low stock** at {_short_branch_name(b.name)}"
+                       for b in branches[:3]]
+        else:
+            follow_ups = suggestions_for(q.role)[:4]
+            options = follow_ups
+        for suggestion in suggestions_for(q.role):
+            if len(follow_ups) >= 3:
+                break
+            if suggestion not in follow_ups:
+                follow_ups.append(suggestion)
+        answer = ("Sure — which branch would you like to look at, and what "
+                  "should I pull up?\n\n" +
+                  "\n".join(f"- {o}" for o in options) +
+                  "\n\nTap a suggestion below, or just tell me in your own words.")
+        return result(q, "clarify", answer, None, {"clarify_kind": kind},
+                      follow_ups=follow_ups[:4])
+    if kind == "compare":
+        if q.role in FULL_ROLES:
+            follow_ups = ["Compare this month vs last month",
+                          "Compare branches", "Revenue this month",
+                          "Top 5 items by profit"]
+        elif intent_allowed(q.role, "sales"):
+            follow_ups = ["Compare this month vs last month",
+                          "Sales today", "Payments mix this week",
+                          "Top customers"]
+        else:
+            follow_ups = suggestions_for(q.role)[:4]
+        answer = ("Happy to compare — what would you like me to put side by "
+                  "side?\n\n"
+                  "- **This month vs last month** (revenue, orders, AOV)\n"
+                  "- **Branches** against each other\n"
+                  "- Or name any two periods, e.g. \"compare last week vs "
+                  "this week\"\n\n"
+                  "Tap a suggestion below, or tell me in your own words.")
+        return result(q, "clarify", answer, None, {"clarify_kind": kind},
+                      follow_ups=follow_ups[:4])
+    # report / details: metric not named
+    if q.role in FULL_ROLES:
+        scope = f" for {branch_short} branch" if branch_short else ""
+        follow_ups = [f"Revenue{scope} {period_label}",
+                      f"Top 5 items by profit{scope}",
+                      f"Expenses{scope} {period_label}",
+                      "Compare branches"]
+        options = [f"**Revenue**{scope} {period_label}",
+                   f"**Top items** by profit{scope}",
+                   f"**Expenses**{scope} {period_label}",
+                   "**Branch comparison**"]
+    else:
+        follow_ups = suggestions_for(q.role)[:4]
+        options = [f"\"{s}\"" for s in follow_ups[:3]]
+    lead = ("Of course — which report would you like?" if kind == "report"
+            else "Sure — details on what, exactly?")
+    answer = (f"{lead} I can pull up:\n\n" +
+              "\n".join(f"- {o}" for o in options) +
+              "\n\nTap a suggestion below, or just tell me in your own words "
+              "(a period like \"this month\" or a branch name helps too).")
+    return result(q, "clarify", answer, None, {"clarify_kind": kind},
+                  follow_ups=follow_ups[:4])
 
 
 HANDLERS = {
@@ -1870,11 +2193,18 @@ HANDLERS = {
     "peak_hours": h_peak_hours, "order_types": h_order_types, "tables": h_tables,
     "kitchen": h_kitchen, "gst": h_gst, "menu": h_menu,
     "overview": h_overview, "help": h_help, "unknown": h_unknown,
+    "greeting": h_greeting, "thanks": h_thanks, "smalltalk": h_smalltalk,
+    "clarify": h_clarify,
 }
 ALL_INTENTS = set(HANDLERS)
+# Follow-up modifiers ("and last month?") only reuse a previous data/report
+# intent — never a greeting/thanks/small-talk/clarify turn.
+MODIFIER_INTENTS = ALL_INTENTS - NO_REPORT_INTENTS
 
 
 def intent_allowed(role, intent, metric=None):
+    if intent in NO_REPORT_INTENTS:
+        return True  # conversation + clarifying questions: every role
     if role in FULL_ROLES:
         return True
     if intent not in ROLE_INTENTS.get(role, set()):
@@ -1928,9 +2258,19 @@ _MODIFIER_RE = re.compile(
 
 def _is_modifier(question, detected, period, ents):
     q = question.lower().strip()
+    if detect_conversation(q, detected) or detect_clarify(q, detected):
+        return False  # greetings / ambiguous asks are their own turn
     if has(q, "export", "download", "csv", "excel", "spreadsheet") and \
             detected in ("unknown", "overview"):
         return True
+    # A fresh topical question ("Top 5 items by profit", "show expenses")
+    # starts a new topic even after a previous report — only explicit
+    # follow-up phrasing ("and…", "only for…", "compare with…", "…instead")
+    # modifies the previous turn.
+    if detected not in ("unknown", "overview") and "instead" not in q and \
+            not re.match(r"^\s*(and|what about|how about|only|just|same for|"
+                         r"now for|compare with)\b", q):
+        return False
     if _MODIFIER_RE.match(q):
         return True
     words = q.split()
@@ -1968,7 +2308,7 @@ def prepare(db, org_id, question, branch_id=None, context=None,
     period = parse_period(qtext)
     detected = detect_intent(q, ents)
     export = has(q, "export", "download", "csv", "excel", "spreadsheet")
-    modifier = bool(context.get("intent") in ALL_INTENTS) and \
+    modifier = bool(context.get("intent") in MODIFIER_INTENTS) and \
         _is_modifier(qtext, detected, period, ents)
 
     state = Q(db=db, org_id=org_id, role=role, user_branch_ids=user_branch_ids,
@@ -1988,6 +2328,26 @@ def prepare(db, org_id, question, branch_id=None, context=None,
     elif state.restricted_branches:
         names = [b.name for b in state.branches()]
         state.branch_name = names[0] if len(names) == 1 else "Your branches"
+
+    # Conversation and genuinely ambiguous asks are answered as themselves,
+    # never as a modifier of the previous report.
+    conv = detect_conversation(q, detected)
+    clarify_kind = None if conv else detect_clarify(q, detected)
+    if conv or clarify_kind:
+        if clarify_kind == "branch" and chosen_branch:
+            clarify_kind = "report"  # branch already chosen: ask the metric
+        if clarify_kind == "branch":
+            branches = state.branches()
+            if len(branches) <= 1 and intent_allowed(role, "sales"):
+                # only one branch to report on: show its overview instead
+                if branches:
+                    state.branch_id = branches[0].id
+                    state.branch_name = branches[0].name
+                state.period = period or default_period()
+                return state, "overview", export
+        state.period = period or default_period()
+        state.clarify_kind = clarify_kind
+        return state, conv or "clarify", export
 
     if modifier:
         intent = context["intent"]
@@ -2050,6 +2410,7 @@ def prepare(db, org_id, question, branch_id=None, context=None,
 
 
 def context_out(state, intent, rep):
+    rep = rep or {}
     chart_type = state.chart_type
     if chart_type == "chart":
         chart_type = (rep.get("chart") or {}).get("type", "bar")
@@ -2069,7 +2430,7 @@ def run_query(state, intent):
         out = h_restricted(state, intent)
         out["context"] = context_out(state, "restricted", out["report"])
         return out
-    out = HANDLERS[intent](state)
+    out = decorate_answer(HANDLERS[intent](state), state.question)
     out["context"] = context_out(state, intent, out["report"])
     return out
 
@@ -2085,15 +2446,17 @@ def make_csv(intent, rep, period_label=""):
 
 
 def _finalize(out, engine, label, configured, export=False):
-    rep = out["report"]
+    rep = out.get("report")
+    has_table = bool(rep and (rep.get("table") or {}).get("columns"))
     return {"answer": out["answer"], "engine": engine, "label": label,
             "llm_configured": configured, "intent": out["intent"],
             "follow_ups": out["follow_ups"], "context": out["context"],
             "report": rep, "data": out["data"],
             "chart": ({"type": rep["chart"]["type"], "labels": rep["chart"]["labels"],
-                       "values": rep["chart"]["values"]} if rep.get("chart") else None),
+                       "values": rep["chart"]["values"]}
+                      if rep and rep.get("chart") else None),
             "csv": make_csv(out["intent"], rep, out["context"].get("period_label", ""))
-                   if export else None}
+                   if export and has_table else None}
 
 
 # ------------------------------------------------------------ LLM tools -----
@@ -2204,17 +2567,24 @@ def run_tool(db, org_id, name, args=None, role="owner", user_branch_ids=None,
     return run_query(state, intent)
 
 
-# Injectable transport for tests: callable(messages, tools, settings) -> dict
-# (parsed OpenAI-compatible chat-completions response). None = real httpx call.
+# Injectable transports for tests (None = real httpx calls):
+#   LLM_TRANSPORT(messages, tools, settings) -> dict
+#       parsed OpenAI-compatible chat-completions response (tool rounds)
+#   LLM_STREAM_TRANSPORT(messages, settings) -> iterable[str]
+#       text deltas of the final streamed answer
 LLM_TRANSPORT = None
+LLM_STREAM_TRANSPORT = None
+
+
+def _ai_base_url(settings):
+    return (getattr(settings, "effective_ai_base_url", "") or
+            "https://api.openai.com/v1").rstrip("/")
 
 
 def _httpx_transport(messages, tools, settings):
     import httpx
-    base = (getattr(settings, "effective_ai_base_url", "") or
-            "https://api.openai.com/v1").rstrip("/")
     resp = httpx.post(
-        f"{base}/chat/completions",
+        f"{_ai_base_url(settings)}/chat/completions",
         headers={"Authorization": f"Bearer {settings.effective_ai_key}",
                  "Content-Type": "application/json"},
         json={"model": settings.effective_ai_model, "messages": messages,
@@ -2224,25 +2594,87 @@ def _httpx_transport(messages, tools, settings):
     return resp.json()
 
 
-def _llm_answer(db, org_id, question, branch_id, history, context, role,
-                user_branch_ids, transport):
-    settings = get_settings()
+def _httpx_stream_transport(messages, settings):
+    """Yield answer text deltas from an OpenAI-compatible SSE stream."""
+    import httpx
+    with httpx.stream(
+            "POST", f"{_ai_base_url(settings)}/chat/completions",
+            headers={"Authorization": f"Bearer {settings.effective_ai_key}",
+                     "Content-Type": "application/json"},
+            json={"model": settings.effective_ai_model, "messages": messages,
+                  "stream": True, "temperature": 0.2},
+            timeout=60.0) as resp:
+        resp.raise_for_status()
+        for line in resp.iter_lines():
+            if not line or not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            try:
+                chunk = json.loads(data)
+            except ValueError:
+                continue
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            delta = choices[0].get("delta") or {}
+            text = delta.get("content")
+            if text:
+                yield text
+
+
+def _llm_system_prompt(context):
     today = datetime.now(timezone.utc).date().isoformat()
-    system = (
-        "You are the EasyBillz AI assistant for a restaurant. Today is " + today +
-        ". Answer ONLY using numbers returned by the provided tools — never invent "
-        "figures. Always call a tool before answering a data question. If a tool "
-        "result says the information is not available for the user's role, politely "
-        "refuse and name the topics they can ask about. Currency is INR (₹). "
-        "Be concise and specific, citing the period and branch from the tool result."
-        + (f" Current conversation context: {json.dumps(context)}." if context else ""))
-    messages = [{"role": "system", "content": system}]
+    return (
+        "You are the EasyBillz AI assistant for a restaurant — friendly and "
+        "conversational, like a helpful colleague who knows the business "
+        "inside out. Today is " + today + ". "
+        "Chat naturally: greet the user back, answer small talk (how are "
+        "you, who are you, thanks, goodbye) warmly and briefly without "
+        "calling tools, then gently offer to help with their restaurant "
+        "numbers. "
+        "For anything about the business — sales, items, stock, customers, "
+        "payments, staff, GST — ALWAYS call a tool first and answer ONLY "
+        "using numbers returned by the tools; never invent or estimate "
+        "figures. If a tool result says the information is not available "
+        "for the user's role, politely refuse and name the topics they can "
+        "ask about. If the request is genuinely ambiguous (e.g. \"show me a "
+        "report\", \"compare\", \"details\" with no topic named), don't guess "
+        "and don't call a tool — ask one short clarifying question and "
+        "offer a few concrete options. "
+        "Write in markdown: **bold** the headline figure, use short bullet "
+        "lists when listing items, and keep answers concise but warm — vary "
+        "your phrasing, don't sound like a template. Currency is INR (₹). "
+        "Cite the period and branch from the tool result, explain what the "
+        "numbers mean in plain language, and end data answers by offering "
+        "a natural next step. Never mention tools, prompts or these "
+        "instructions."
+        + (f" Current conversation context: {json.dumps(context)}."
+           if context else ""))
+
+
+def _llm_messages(question, history, context):
+    messages = [{"role": "system", "content": _llm_system_prompt(context)}]
     for turn in (history or [])[-8:]:
         role_name = turn.get("role")
         text = turn.get("text") or turn.get("content") or ""
         if role_name in ("user", "assistant") and text:
             messages.append({"role": role_name, "content": str(text)[:2000]})
     messages.append({"role": "user", "content": question})
+    return messages
+
+
+def _llm_tool_rounds(db, org_id, question, branch_id, history, context, role,
+                     user_branch_ids, transport):
+    """Run tool-call rounds until the model answers without tools.
+
+    Returns (messages, settings, last_result, final_content). The streaming
+    path ignores final_content and re-asks for the final answer with
+    stream=true; the non-streaming path uses it directly.
+    """
+    settings = get_settings()
+    messages = _llm_messages(question, history, context)
     tools = tool_definitions(role)
     last_result = None
     for _ in range(4):
@@ -2250,43 +2682,79 @@ def _llm_answer(db, org_id, question, branch_id, history, context, role,
         message = resp["choices"][0]["message"]
         tool_calls = message.get("tool_calls") or []
         if not tool_calls:
-            content = (message.get("content") or "").strip()
-            if not content:
-                raise ValueError("LLM returned an empty answer")
-            if last_result is None:
-                state = Q(db=db, org_id=org_id, role=role,
-                          user_branch_ids=user_branch_ids, question=question)
-                last_result = run_query(state, "help")
-            out = dict(last_result)
-            out["answer"] = content
-            return out
+            return messages, settings, last_result, \
+                (message.get("content") or "").strip()
         messages.append(message)
         for call in tool_calls:
             fn = call.get("function") or {}
             raw_args = fn.get("arguments") or {}
             args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
             last_result = run_tool(db, org_id, fn.get("name"), args, role=role,
-                                   user_branch_ids=user_branch_ids, branch_id=branch_id)
-            payload = {"answer": last_result["answer"], "intent": last_result["intent"],
-                       "report": last_result["report"], "data": last_result["data"]}
+                                   user_branch_ids=user_branch_ids,
+                                   branch_id=branch_id)
+            payload = {"answer": last_result["answer"],
+                       "intent": last_result["intent"],
+                       "report": last_result["report"],
+                       "data": last_result["data"]}
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""),
                              "content": json.dumps(payload, default=str)[:12000]})
     raise ValueError("LLM did not produce a final answer")
 
 
+def _llm_no_tool_result(db, org_id, question, branch_id, context, role,
+                        user_branch_ids):
+    """Report/follow-ups shell for an LLM answer that used no tool.
+
+    Greetings, thanks, small talk and clarifying questions get their
+    conversational intent with report=None; anything else keeps the
+    historical help report.
+    """
+    state, intent, _ = prepare(db, org_id, question, branch_id=branch_id,
+                               context=context, role=role,
+                               user_branch_ids=user_branch_ids)
+    if intent not in NO_REPORT_INTENTS and intent != "help":
+        intent = "help"
+    return run_query(state, intent)
+
+
+def _llm_answer(db, org_id, question, branch_id, history, context, role,
+                user_branch_ids, transport):
+    _, _, last_result, content = _llm_tool_rounds(
+        db, org_id, question, branch_id, history, context, role,
+        user_branch_ids, transport)
+    if not content:
+        raise ValueError("LLM returned an empty answer")
+    if last_result is None:
+        last_result = _llm_no_tool_result(db, org_id, question, branch_id,
+                                          context, role, user_branch_ids)
+    out = dict(last_result)
+    out["answer"] = content
+    return out
+
+
 # ------------------------------------------------------------------ chat ----
-def chat(db, org_id, question, branch_id=None, history=None, context=None,
-         role="owner", user_branch_ids=None, transport=None, force_export=False):
+def prepare_chat(db, org_id, question, branch_id=None, history=None,
+                 context=None, role="owner", user_branch_ids=None,
+                 force_export=False):
+    """Shared pre-flight for chat() and chat_stream().
+
+    Resolves history-only follow-ups, parses the question and validates the
+    branch scope (raising ApiError for cross-org / no-access branches), so
+    the streaming endpoint can surface those as HTTP errors before the
+    first SSE event is sent.
+    """
     configured = llm_configured()
     # follow-up modifiers ("and last month?", "export this") are resolved
     # deterministically against the previous turn, whichever engine is on.
     if not context and history:
         ents = _extract_entities(db, org_id, question or "")
-        if _is_modifier(question or "", detect_intent((question or "").lower(), ents),
+        if _is_modifier(question or "",
+                        detect_intent((question or "").lower(), ents),
                         parse_period(question or ""), ents):
-            prev = next((t.get("text") or t.get("content") for t in reversed(history)
-                         if t.get("role") == "user" and (t.get("text") or t.get("content"))),
-                        None)
+            prev = next((t.get("text") or t.get("content")
+                         for t in reversed(history)
+                         if t.get("role") == "user"
+                         and (t.get("text") or t.get("content"))), None)
             if prev:
                 base_state, base_intent, _ = prepare(
                     db, org_id, prev, branch_id=branch_id, role=role,
@@ -2295,26 +2763,149 @@ def chat(db, org_id, question, branch_id=None, history=None, context=None,
     state, intent, export = prepare(db, org_id, question, branch_id=branch_id,
                                     context=context, role=role,
                                     user_branch_ids=user_branch_ids)
-    export = export or force_export
-    is_modifier = bool(context and context.get("intent") in ALL_INTENTS) and \
-        _is_modifier(question or "", detect_intent((question or "").lower(),
-                                                   _extract_entities(db, org_id, question or "")),
-                     parse_period(question or ""), {})
-    if configured and not is_modifier:
+    is_modifier = bool(context and context.get("intent") in MODIFIER_INTENTS) \
+        and _is_modifier(question or "",
+                         detect_intent((question or "").lower(),
+                                       _extract_entities(db, org_id,
+                                                         question or "")),
+                         parse_period(question or ""), {})
+    return {"state": state, "intent": intent,
+            "export": export or force_export, "context": context,
+            "is_modifier": is_modifier, "configured": configured}
+
+
+def chat(db, org_id, question, branch_id=None, history=None, context=None,
+         role="owner", user_branch_ids=None, transport=None, force_export=False):
+    prep = prepare_chat(db, org_id, question, branch_id=branch_id,
+                        history=history, context=context, role=role,
+                        user_branch_ids=user_branch_ids,
+                        force_export=force_export)
+    state, intent = prep["state"], prep["intent"]
+    if prep["configured"] and not prep["is_modifier"]:
         try:
-            out = _llm_answer(db, org_id, question, branch_id, history, context,
-                              role, user_branch_ids,
+            out = _llm_answer(db, org_id, question, branch_id, history,
+                              prep["context"], role, user_branch_ids,
                               transport or LLM_TRANSPORT or _httpx_transport)
-            return _finalize(out, "llm", LLM_LABEL, True, export)
+            return _finalize(out, "llm", LLM_LABEL, True, prep["export"])
         except Exception:
             out = run_query(state, intent)
             return _finalize(out, "rule-based",
                              LABEL + " (LLM unavailable; built-in engine answered.)",
-                             True, export)
+                             True, prep["export"])
     out = run_query(state, intent)
-    return _finalize(out, "rule-based", LABEL, configured, export)
+    return _finalize(out, "rule-based", LABEL, prep["configured"],
+                     prep["export"])
 
 
 def ask(db, org_id, question, branch_id=None, **kwargs):
     """Back-compat entry point (POST /api/ai/ask)."""
     return chat(db, org_id, question, branch_id=branch_id, **kwargs)
+
+
+# -------------------------------------------------------------- streaming ---
+def chunk_answer(text, words_per_chunk=4):
+    """Split an answer into word-group chunks that reassemble exactly."""
+    words = re.findall(r"\S+\s*", text or "")
+    return ["".join(words[i:i + words_per_chunk])
+            for i in range(0, len(words), words_per_chunk)] or [""]
+
+
+def _stream_events(result, engine, label, configured, export):
+    """meta -> token* -> report -> done for a completed result dict."""
+    yield "meta", {"engine": engine, "label": label,
+                   "llm_configured": configured}
+    for chunk in chunk_answer(result["answer"]):
+        yield "token", {"text": chunk}
+    yield "report", _report_event(result, export)
+    yield "done", {}
+
+
+def _report_event(final, export):
+    return {"report": final["report"], "follow_ups": final["follow_ups"],
+            "context": final["context"], "intent": final["intent"],
+            "csv": final["csv"], "answer": final["answer"],
+            "data": final["data"], "chart": final["chart"]}
+
+
+def chat_stream(db, org_id, question, branch_id=None, history=None,
+                context=None, role="owner", user_branch_ids=None,
+                transport=None, stream_transport=None, force_export=False,
+                prepared=None):
+    """Yield (event, data) SSE tuples: meta, token*, report, done | error.
+
+    Built-in engine: the computed answer is chunked into word groups.
+    LLM engine: tool-call rounds run first, then the final completion is
+    streamed token-by-token. If the LLM fails before any token is sent,
+    the built-in engine answers instead (meta says so honestly); if it
+    fails mid-stream after tokens were sent, an error event follows the
+    partial answer, then the report (from the tool result when available)
+    and done.
+    """
+    prep = prepared or prepare_chat(
+        db, org_id, question, branch_id=branch_id, history=history,
+        context=context, role=role, user_branch_ids=user_branch_ids,
+        force_export=force_export)
+    state, intent, export = prep["state"], prep["intent"], prep["export"]
+    try:
+        if prep["configured"] and not prep["is_modifier"]:
+            yield from _llm_stream(db, org_id, question, branch_id, history,
+                                   prep, role, user_branch_ids, transport,
+                                   stream_transport)
+            return
+        result = _finalize(run_query(state, intent), "rule-based", LABEL,
+                           prep["configured"], export)
+        yield from _stream_events(result, "rule-based", LABEL,
+                                  prep["configured"], export)
+    except Exception:
+        yield "error", {"message": "Sorry — something went wrong while "
+                                   "answering that. Please try again."}
+        yield "done", {}
+
+
+def _llm_stream(db, org_id, question, branch_id, history, prep, role,
+                user_branch_ids, transport, stream_transport):
+    state, intent, export = prep["state"], prep["intent"], prep["export"]
+    fallback_label = LABEL + " (LLM unavailable; built-in engine answered.)"
+    try:
+        messages, settings, last_result, _ = _llm_tool_rounds(
+            db, org_id, question, branch_id, history, prep["context"], role,
+            user_branch_ids, transport or LLM_TRANSPORT or _httpx_transport)
+        stream = (stream_transport or LLM_STREAM_TRANSPORT
+                  or _httpx_stream_transport)(messages, settings)
+        iterator = iter(stream)
+        first = next(iterator, None)
+        if first is None or first == "":
+            # pull until a non-empty delta; empty stream = failure
+            first = next((t for t in iterator if t), None)
+        if not first:
+            raise ValueError("LLM returned an empty streamed answer")
+    except Exception:
+        # Nothing sent yet: built-in engine answers, meta says so.
+        result = _finalize(run_query(state, intent), "rule-based",
+                           fallback_label, True, export)
+        yield from _stream_events(result, "rule-based", fallback_label,
+                                  True, export)
+        return
+    yield "meta", {"engine": "llm", "label": LLM_LABEL, "llm_configured": True}
+    parts = [first]
+    yield "token", {"text": first}
+    stream_error = False
+    try:
+        for text in iterator:
+            if text:
+                parts.append(text)
+                yield "token", {"text": text}
+    except Exception:
+        stream_error = True
+    if last_result is None:
+        last_result = _llm_no_tool_result(db, org_id, question, branch_id,
+                                          prep["context"], role,
+                                          user_branch_ids)
+    out = dict(last_result)
+    out["answer"] = "".join(parts)
+    result = _finalize(out, "llm", LLM_LABEL, True, export)
+    if stream_error:
+        yield "error", {"message": "The answer was cut short — the AI "
+                                   "provider connection dropped mid-reply."}
+    yield "report", _report_event(result, export)
+    yield "done", {}

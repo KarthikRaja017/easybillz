@@ -152,16 +152,30 @@ and org/branch scoped. See `docs/ai-assistant.md`.
 | Method | Endpoint | Notes |
 |---|---|---|
 | POST | `/api/ai/chat` | `{question, branch_id?, history?: [{role, text}], context?}` → chat response below |
+| POST | `/api/ai/chat/stream` | Same body → `text/event-stream` (SSE events below); same permissions/branch validation/audit as `/ai/chat` |
 | POST | `/api/ai/ask` | Back-compat alias of `/ai/chat` (same body/response) |
-| POST | `/api/ai/export` | Same body → `text/csv` attachment; re-runs the query server-side, never trusts client numbers |
+| POST | `/api/ai/export` | Same body → `text/csv` attachment; re-runs the query server-side, never trusts client numbers; 400 if the answer has no table |
 | GET | `/api/ai/status` | `{llm_configured, engine, label, suggestions[]}` (role-aware suggestions) |
 
 Chat response: `{answer, engine: "rule-based"|"llm", label, llm_configured,
 intent, follow_ups[], context{intent, period_label, start, end, branch_id,
 branch_name, entity, metric, chart_type}, report{title, subtitle,
 kpis[{label, value, format, delta_percent}], table{columns, rows},
-chart{type, labels, values, money}|null, insights[]}, data{…legacy keys…},
+chart{type, labels, values, money}|null, insights[]}|null, data{…legacy keys…},
 chart{type, labels, values}|null, csv{filename, content}|null}`.
+Greetings/thanks/small talk (intents `greeting`/`thanks`/`smalltalk`, all
+roles) and ambiguous asks (intent `clarify`, quick-reply `follow_ups`)
+return `report: null`. Answers are markdown-friendly (bold headline figure,
+short lists).
+
+SSE events from `/ai/chat/stream`, in order: `meta`
+`{engine, label, llm_configured}` → `token` `{text}` chunks (concatenation
+= full answer) → `report` `{report, follow_ups, context, intent, csv,
+answer, data, chart}` → `done` `{}`. On failure an `error` `{message}`
+event is sent; an LLM failure before any token falls back to the built-in
+engine (honest `meta.engine`), while a mid-stream failure sends `error`
+after the partial answer, then `report`/`done`. With an LLM configured the
+final completion is truly streamed after the tool-call rounds.
 Pass `context` back for follow-ups ("and last month?", "only for Anna Nagar",
 "show as chart", "export this", "top 10 instead", "compare with previous").
 Without `AI_API_KEY` the built-in grounded query engine answers and

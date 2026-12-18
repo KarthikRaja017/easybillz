@@ -199,6 +199,10 @@ def test_followup_context(client, owner):
     assert hist["intent"] == "sales"
     assert hist["context"]["period_label"] == "last month"
 
+    # a fresh topical question after a report is a new topic, not a modifier
+    fresh = ask(client, owner, "Top 5 items by profit", context=first["context"])
+    assert fresh["intent"] == "item_performance"
+
 
 def test_export_endpoint_csv(client, owner):
     r = client.post("/api/ai/export", headers=owner,
@@ -358,3 +362,290 @@ def test_llm_tools_respect_roles(client, cashier, monkeypatch):
     kitchen_names = {t["function"]["name"] for t in ai_svc.tool_definitions("kitchen")}
     assert "inventory_status" in kitchen_names
     assert "sales_summary" not in kitchen_names
+
+
+# ------------------------------------------------------- conversation layer --
+@pytest.mark.parametrize("question,intent", [
+    ("hi", "greeting"), ("hello", "greeting"), ("hey there", "greeting"),
+    ("good morning", "greeting"), ("good evening!", "greeting"),
+    ("bye", "greeting"), ("goodbye", "greeting"), ("good night", "greeting"),
+    ("thanks", "thanks"), ("thank you so much", "thanks"),
+    ("great", "thanks"), ("well done", "thanks"),
+    ("how are you", "smalltalk"), ("who are you", "smalltalk"),
+    ("what is your name?", "smalltalk"), ("what's up", "smalltalk"),
+    ("hi, how are you?", "smalltalk"),
+])
+def test_conversational_intents(client, owner, question, intent):
+    body = ask(client, owner, question)
+    assert body["intent"] == intent, (question, body["answer"])
+    assert body["report"] is None and body["chart"] is None
+    assert body["csv"] is None
+    assert body["answer"]
+    assert 2 <= len(body["follow_ups"]) <= 4
+    assert body["context"]["intent"] == intent
+
+
+def test_greeting_answers_are_natural(client, owner, cashier, kitchen, waiter):
+    body = ask(client, owner, "good morning")
+    assert body["answer"].startswith("Good morning!")
+    assert "EasyBillz assistant" in body["answer"]
+    assert "- \"" in body["answer"]  # markdown suggestion list
+    assert "welcome" in ask(client, owner, "thanks")["answer"].lower()
+    assert "EasyBillz AI assistant" in ask(client, owner, "who are you")["answer"]
+    # conversation is allowed for every role, with role suggestions
+    for headers in (cashier, kitchen, waiter):
+        body = ask(client, headers, "hi")
+        assert body["intent"] == "greeting" and body["report"] is None
+        assert body["follow_ups"]
+
+
+def test_greeting_does_not_hijack_data_questions(client, owner):
+    assert ask(client, owner, "hi, what is revenue this month?")["intent"] == "sales"
+    assert ask(client, owner,
+               "hello, show top items by profit")["intent"] == "item_performance"
+    assert ask(client, owner, "thanks, now show sales today")["intent"] == "sales"
+    assert ask(client, owner, "good morning, what is low in stock?")["intent"] \
+        == "inventory_low"
+    # summary/overview mapping is unchanged
+    assert ask(client, owner, "business overview")["intent"] == "overview"
+    assert ask(client, owner, "summary")["intent"] == "overview"
+
+
+@pytest.mark.parametrize("question", [
+    "show me a report", "compare", "details", "more details",
+    "branch report", "monthly report", "show me a report for last month",
+])
+def test_clarifying_questions(client, owner, question):
+    body = ask(client, owner, question)
+    assert body["intent"] == "clarify", (question, body["answer"])
+    assert body["report"] is None and body["csv"] is None
+    assert "?" in body["answer"]
+    assert 2 <= len(body["follow_ups"]) <= 4
+
+
+def test_clarify_follow_ups_are_actionable(client, owner, kitchen):
+    branch = ask(client, owner, "branch report")
+    joined = " | ".join(branch["follow_ups"])
+    assert "Anna Nagar" in joined and "Velachery" in joined
+    # a quick-reply follow-up runs as a real question
+    picked = next(f for f in branch["follow_ups"] if "Anna Nagar" in f)
+    assert ask(client, owner, picked)["intent"] == "sales"
+
+    compare = ask(client, owner, "compare")
+    assert "Compare this month vs last month" in compare["follow_ups"]
+    assert ask(client, owner, compare["follow_ups"][0])["intent"] \
+        == "sales_compare"
+
+    report = ask(client, owner, "show me a report for last month")
+    assert any("last month" in f for f in report["follow_ups"])
+
+    # role-safe: kitchen clarifying options never offer revenue/profit
+    kitchen_branch = ask(client, kitchen, "branch report")
+    assert kitchen_branch["intent"] == "clarify"
+    assert all("Revenue" not in f for f in kitchen_branch["follow_ups"])
+
+    # unambiguous neighbours keep their existing intents
+    assert ask(client, owner, "compare branches")["intent"] \
+        == "branch_comparison"
+    assert ask(client, owner, "sales report this month")["intent"] == "sales"
+    assert ask(client, owner, "compare this month vs last month")["intent"] \
+        == "sales_compare"
+
+
+def test_varied_natural_phrasing(client, owner):
+    first = ask(client, owner, "revenue this month")
+    second = ask(client, owner, "sales yesterday")
+    # deterministic per question, but different asks open differently
+    assert first["answer"].split("—")[0] != second["answer"].split(".")[0]
+    assert ask(client, owner, "revenue this month")["answer"] == first["answer"]
+    # headline figure bolded, number itself preserved verbatim
+    assert f"**₹{first['data']['revenue']:,.2f}**" in first["answer"]
+    assert "Revenue for this month" in first["answer"]
+    # plain-language explanation from report insights + a friendly closer
+    assert "**In short:**" in first["answer"]
+    assert first["answer"].rstrip().endswith(("?", "."))  # friendly closer
+    # unknown / restricted answers are friendlier but keep their content
+    unknown = ask(client, owner, "tell me a joke about elephants")
+    assert unknown["intent"] == "unknown"
+    assert "couldn't quite match" in unknown["answer"]
+
+
+def test_export_of_conversation_is_rejected(client, owner):
+    r = client.post("/api/ai/export", headers=owner, json={"question": "hi"})
+    assert r.status_code == 400
+    assert "no table to export" in r.json()["detail"]
+
+
+# ---------------------------------------------------------------- streaming --
+def parse_sse(text):
+    events = []
+    for block in text.strip().split("\n\n"):
+        lines = block.splitlines()
+        name = next(l[7:] for l in lines if l.startswith("event: "))
+        data = json.loads(next(l[6:] for l in lines if l.startswith("data: ")))
+        events.append((name, data))
+    return events
+
+
+def stream(client, headers, question, **kw):
+    r = client.post("/api/ai/chat/stream", headers=headers,
+                    json={"question": question, **kw})
+    assert r.status_code == 200, r.text
+    assert "text/event-stream" in r.headers["content-type"]
+    return parse_sse(r.text)
+
+
+def test_stream_builtin_events(client, owner):
+    before = [l for l in client.get("/api/audit-logs?page_size=200",
+                                     headers=owner).json()["items"]
+              if l["action"] == "ai.query"]
+    events = stream(client, owner, "revenue this month")
+    names = [name for name, _ in events]
+    assert names[0] == "meta" and names[-2:] == ["report", "done"]
+    assert names.count("token") >= 3 and "error" not in names
+
+    meta = events[0][1]
+    assert meta["engine"] == "rule-based" and meta["llm_configured"] is False
+    assert "not a generative LLM" in meta["label"]
+
+    tokens = "".join(d["text"] for n, d in events if n == "token")
+    report_event = next(d for n, d in events if n == "report")
+    assert tokens == report_event["answer"]
+    assert report_event["intent"] == "sales"
+    assert report_event["report"]["title"] == "Sales summary"
+    assert report_event["follow_ups"] and report_event["context"]["intent"] \
+        == "sales"
+    assert report_event["csv"] is None
+    assert f"**₹{report_event['data']['revenue']:,.2f}**" in tokens
+
+    after = [l for l in client.get("/api/audit-logs?page_size=200",
+                                    headers=owner).json()["items"]
+             if l["action"] == "ai.query"]
+    assert len(after) == len(before) + 1  # audited exactly once
+    assert after[0]["details"]["intent"] == "sales"
+    assert after[0]["details"]["engine"] == "rule-based"
+    assert after[0]["details"]["question"] == "revenue this month"
+
+
+def test_stream_greeting_and_validation(client, owner, cashier):
+    events = stream(client, owner, "hi")
+    report_event = next(d for n, d in events if n == "report")
+    assert report_event["intent"] == "greeting"
+    assert report_event["report"] is None and report_event["csv"] is None
+    assert "".join(d["text"] for n, d in events if n == "token") \
+        == report_event["answer"]
+
+    # role restrictions stream as a restricted report, like /ai/chat
+    events = stream(client, cashier, "what is my profit this month?")
+    assert next(d for n, d in events if n == "report")["intent"] == "restricted"
+
+    # branch validation fails as an HTTP error before streaming starts
+    r = client.post("/api/ai/chat/stream", headers=owner,
+                    json={"question": "revenue", "branch_id": str(uuid.uuid4())})
+    assert r.status_code == 404
+
+
+def _tool_call_transport(calls):
+    def transport(messages, tools, settings):
+        calls.append(messages)
+        if len(calls) == 1:
+            return {"choices": [{"message": {
+                "role": "assistant", "content": None,
+                "tool_calls": [{"id": "call-1", "type": "function",
+                                "function": {"name": "sales_summary",
+                                             "arguments": json.dumps(
+                                                 {"period": "last 30 days"})}}]}}]}
+        return {"choices": [{"message": {"role": "assistant",
+                                         "content": "non-streamed draft"}}]}
+    return transport
+
+
+def _revenue_from_tool_messages(messages):
+    tool_msg = next(m for m in messages if m["role"] == "tool")
+    return json.loads(tool_msg["content"])["data"]["revenue"]
+
+
+def test_stream_llm_true_streaming(client, owner, monkeypatch):
+    calls = []
+
+    def fake_stream(messages, settings):
+        revenue = _revenue_from_tool_messages(messages)
+        yield "Your revenue "
+        yield f"is **₹{revenue:,.2f}**"
+        yield " for the last 30 days."
+
+    monkeypatch.setattr(ai_svc, "get_settings", _fake_settings)
+    monkeypatch.setattr(ai_svc, "LLM_TRANSPORT", _tool_call_transport(calls))
+    monkeypatch.setattr(ai_svc, "LLM_STREAM_TRANSPORT", fake_stream)
+    events = stream(client, owner, "how much revenue did we make?")
+    names = [n for n, _ in events]
+    assert names == ["meta", "token", "token", "token", "report", "done"]
+    assert events[0][1]["engine"] == "llm"
+    assert events[0][1]["llm_configured"] is True
+    tokens = "".join(d["text"] for n, d in events if n == "token")
+    report_event = next(d for n, d in events if n == "report")
+    assert tokens == report_event["answer"]
+    assert f"₹{report_event['data']['revenue']:,.2f}" in tokens
+    assert report_event["intent"] == "sales"
+    assert report_event["report"]["kpis"]
+
+
+def test_stream_llm_greeting_no_tool(client, owner, monkeypatch):
+    def transport(messages, tools, settings):
+        # conversational prompt: greetings/small talk need no tool
+        assert "small talk" in messages[0]["content"]
+        assert "clarifying question" in messages[0]["content"]
+        return {"choices": [{"message": {"role": "assistant",
+                                         "content": "Hello!"}}]}
+
+    monkeypatch.setattr(ai_svc, "get_settings", _fake_settings)
+    monkeypatch.setattr(ai_svc, "LLM_TRANSPORT", transport)
+    monkeypatch.setattr(ai_svc, "LLM_STREAM_TRANSPORT",
+                        lambda messages, settings: iter(
+                            ["Hello! ", "How can I help today?"]))
+    events = stream(client, owner, "hi")
+    report_event = next(d for n, d in events if n == "report")
+    assert report_event["intent"] == "greeting"
+    assert report_event["report"] is None
+    assert "".join(d["text"] for n, d in events if n == "token") \
+        == "Hello! How can I help today?"
+
+
+def test_stream_llm_failure_before_tokens_falls_back(client, owner, monkeypatch):
+    def broken_stream(messages, settings):
+        raise RuntimeError("provider down")
+        yield  # pragma: no cover - makes this a generator
+
+    monkeypatch.setattr(ai_svc, "get_settings", _fake_settings)
+    monkeypatch.setattr(ai_svc, "LLM_TRANSPORT", _tool_call_transport([]))
+    monkeypatch.setattr(ai_svc, "LLM_STREAM_TRANSPORT", broken_stream)
+    events = stream(client, owner, "revenue last 30 days")
+    names = [n for n, _ in events]
+    assert "error" not in names and names[-1] == "done"
+    # nothing was sent, so the built-in engine answers and meta says so
+    assert events[0][1]["engine"] == "rule-based"
+    assert events[0][1]["llm_configured"] is True
+    report_event = next(d for n, d in events if n == "report")
+    assert report_event["intent"] == "sales"
+    assert report_event["data"]["revenue"] > 0
+    assert "".join(d["text"] for n, d in events if n == "token") \
+        == report_event["answer"]
+
+
+def test_stream_llm_failure_mid_stream(client, owner, monkeypatch):
+    def flaky_stream(messages, settings):
+        yield "Your revenue is "
+        raise RuntimeError("connection dropped")
+
+    monkeypatch.setattr(ai_svc, "get_settings", _fake_settings)
+    monkeypatch.setattr(ai_svc, "LLM_TRANSPORT", _tool_call_transport([]))
+    monkeypatch.setattr(ai_svc, "LLM_STREAM_TRANSPORT", flaky_stream)
+    events = stream(client, owner, "how much revenue did we make?")
+    names = [n for n, _ in events]
+    assert names[0] == "meta" and events[0][1]["engine"] == "llm"
+    assert names == ["meta", "token", "error", "report", "done"]
+    assert next(d for n, d in events if n == "token")["text"] \
+        == "Your revenue is "
+    assert next(d for n, d in events if n == "error")["message"]
+    report_event = next(d for n, d in events if n == "report")
+    assert report_event["intent"] == "sales" and report_event["report"]["kpis"]

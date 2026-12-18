@@ -14,8 +14,11 @@ insights), follow-up suggestions and CSV export.
 - **LLM engine (optional):** when the owner configures `AI_API_KEY`, an
   OpenAI-compatible chat model answers using **tool calls** that run the
   same authorized queries as the built-in engine. The LLM never touches the
-  database directly and must use the tool numbers. If the LLM call fails,
-  the built-in engine answers instead and the `engine` field says so.
+  database directly and must use the tool numbers. Its system prompt keeps
+  the same conversational tone (greetings/small talk handled naturally,
+  clarifying question when a request is ambiguous, markdown answers). If
+  the LLM call fails, the built-in engine answers instead and the `engine`
+  field says so.
 
 ## What you can ask
 
@@ -46,6 +49,21 @@ insights), follow-up suggestions and CSV export.
 - **Operations:** "Peak hours", "order type mix", "table occupancy now",
   "kitchen tickets / delayed orders / station load"
 - **GST:** "GST summary this month" (taxable, CGST, SGST, total)
+
+### Just chatting, and clarifying questions
+
+It also chats like a normal assistant. Greetings ("hi", "good morning"),
+thanks, goodbyes, "how are you", "who are you" and other small talk get a
+natural reply (intents `greeting` / `thanks` / `smalltalk`, `report: null`,
+role-aware suggestion follow-ups) and are allowed for every role. A greeting
+in front of a data question ("hi, revenue this month?") still goes straight
+to the data. Genuinely ambiguous asks — "show me a report", "compare",
+"details", "branch report" when there are several branches — return intent
+`clarify` with a friendly question and quick-reply `follow_ups` (e.g.
+"Revenue for Anna Nagar branch this month") instead of guessing. Report
+answers are phrased naturally (varied openers/closers, **bold** headline
+figure, a plain-language "In short:" line from the report insights) while
+every number still comes from your data.
 
 ### Follow-ups (conversation context)
 
@@ -78,15 +96,40 @@ and engine).
 ## API
 
 ```
-POST /api/ai/chat    {question, branch_id?, history?: [{role, text}], context?}
-POST /api/ai/ask     same (back-compat alias)
-POST /api/ai/export  same body -> text/csv attachment (re-runs server-side)
-GET  /api/ai/status  {llm_configured, engine, label, suggestions}
+POST /api/ai/chat         {question, branch_id?, history?: [{role, text}], context?}
+POST /api/ai/chat/stream  same body -> Server-Sent Events (see below)
+POST /api/ai/ask          same as /ai/chat (back-compat alias)
+POST /api/ai/export       same body -> text/csv attachment (re-runs server-side;
+                          400 when the answer has no table, e.g. a greeting)
+GET  /api/ai/status       {llm_configured, engine, label, suggestions}
 ```
 
 Response: `{answer, engine, label, llm_configured, intent, follow_ups,
-context, report{title, subtitle, kpis, table, chart, insights}, data,
-chart, csv}`. See `docs/api.md` for the full shape.
+context, report{title, subtitle, kpis, table, chart, insights}|null, data,
+chart, csv}` — `report` (and `chart`/`csv`) are `null` for conversational
+and clarifying answers. See `docs/api.md` for the full shape.
+
+#### Streaming (`POST /api/ai/chat/stream`)
+
+`text/event-stream`; permissions, branch validation and audit logging match
+`/ai/chat` (validation failures are HTTP errors before the stream starts,
+and exactly one `ai.query` audit entry is written per stream). Events, in
+order:
+
+| Event | Data | Notes |
+|---|---|---|
+| `meta` | `{engine, label, llm_configured}` | engine that will answer |
+| `token` | `{text}` | answer chunks; concatenating all `text` values gives the full answer (markdown) |
+| `report` | `{report, follow_ups, context, intent, csv, answer, data, chart}` | `report`/`csv`/`chart` may be `null` (conversation/clarify); `answer` is the complete text |
+| `done` | `{}` | stream finished |
+| `error` | `{message}` | failure; may follow a partial answer (see below), then `report`/`done` still arrive when a report is available |
+
+The built-in engine chunks its computed answer into word groups. With an
+LLM configured, tool-call rounds run first and the final completion is
+streamed token-by-token (`stream: true`). If the LLM fails before any token
+is sent, the built-in engine answers instead and `meta.engine` says
+`rule-based`; if it fails mid-stream after tokens were sent, an `error`
+event follows the partial answer, then the `report` event and `done`.
 
 ## Enabling the LLM (owner only)
 
