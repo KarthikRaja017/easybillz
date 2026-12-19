@@ -1,5 +1,6 @@
 """Idempotent demo seed: Spice Route Restaurants, 2 branches, users per contract,
-rich menu/tables/ingredients/recipes/suppliers/customers/employees + 45 days order history.
+rich menu/tables/ingredients/recipes/suppliers/customers/employees + 61 days order history
+(as if used for the last 2 months, with growth trend + weekend peaks).
 Password from SEED_PASSWORD env (dev default EasyBillz@123 — change before live)."""
 import os, random
 from datetime import datetime, timedelta, timezone
@@ -185,8 +186,13 @@ def seed(db=None):
             product_list = list(products.values())
             now = datetime.now(timezone.utc)
             seq = 0
-            for days_ago in range(45, -1, -1):
-                for _ in range(rng.randint(4, 9)):
+            for days_ago in range(61, -1, -1):
+                day = now - timedelta(days=days_ago)
+                # growth over 2 months: ~4/day at start -> ~9/day now, weekend peak
+                base = 4 + round((61 - days_ago) / 61 * 4)
+                if day.weekday() >= 5:
+                    base += 3
+                for _ in range(rng.randint(max(2, base - 1), base + 2)):
                     seq += 1
                     branch = b1 if rng.random() < 0.65 else b2
                     chosen = rng.sample(product_list, rng.randint(1, 4))
@@ -212,6 +218,9 @@ def seed(db=None):
                         customer.visit_count += 1
             # expenses history
             for days_ago, cat, title, amount in [
+                (58, "Rent", "Monthly rent — Anna Nagar", 85000), (57, "Utilities", "Electricity bill", 11800),
+                (52, "Marketing", "Opening month Instagram ads", 8000), (45, "Maintenance", "Kitchen deep clean", 6500),
+                (40, "Utilities", "Water + gas", 6400), (33, "Salaries", "Staff salaries — month 1", 165000),
                 (28, "Rent", "Monthly rent — Anna Nagar", 85000), (27, "Utilities", "Electricity bill", 12400),
                 (15, "Marketing", "Instagram ads", 6000), (10, "Maintenance", "AC service", 4500),
                 (5, "Utilities", "Water + gas", 6800), (2, "Salaries", "Staff advance", 20000)]:
