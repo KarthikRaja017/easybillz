@@ -1,0 +1,62 @@
+# EasyBillz backend — Render Blueprint (free tier).
+# Frontend deploys separately on Vercel (see DEPLOY.md); this blueprint
+# intentionally contains ONLY the FastAPI backend web service.
+# Secrets are sync:false — Render prompts for them in the dashboard when the
+# blueprint is applied. Never put real values in this file.
+services:
+  - type: web
+    name: easybillz-backend
+    runtime: python
+    plan: free
+    region: singapore
+    branch: easybillz-v1
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # Render injects $PORT; uvicorn must bind 0.0.0.0:$PORT (not a fixed port).
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: ENVIRONMENT
+        value: production
+      # --- Owner sets these in the Render dashboard (names only here) ---
+      # Supabase Postgres connection string (see DEPLOY.md §1 for which one).
+      - key: DATABASE_URL
+        sync: false
+      # Long random secret, unique to production.
+      - key: JWT_SECRET
+        sync: false
+      # Exact Vercel frontend origin(s), comma-separated, no trailing slash.
+      # Set after the first Vercel deploy, then redeploy this service.
+      - key: CORS_ORIGINS
+        sync: false
+      # Strong value even though seed.py must NOT be run in production.
+      - key: SEED_PASSWORD
+        sync: false
+      # Optional until Razorpay live keys + KYC are ready (leave blank).
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      # Optional AI assistant LLM key (built-in engine works without it).
+      - key: AI_API_KEY
+        sync: false
+      # --- Non-secret defaults (safe to keep as-is) ---
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "1440"
+      - key: ALLOW_DEMO_SUBSCRIPTION_CHANGE
+        value: "false"
+      - key: EXPOSE_RESET_TOKEN
+        value: "false"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "600"
+      - key: PUBLIC_RATE_LIMIT_PER_MINUTE
+        value: "120"
+      - key: AI_BASE_URL
+        value: https://api.openai.com/v1
+      - key: AI_MODEL
+        value: gpt-4o-mini

@@ -1,5 +1,7 @@
 # EasyBillz — Deployment & Go-Live Checklist
 
+> Free-tier hosting (Vercel + Render + Supabase): see `DEPLOY.md` at the repo root. This document remains the full go-live checklist.
+
 ## Topology
 
 - **Frontend:** Next.js production build (`npm run build` + `npm run start`,
