@@ -9,7 +9,8 @@ import Markdown from "./markdown";
 import ReportCard from "./report-card";
 import type { ChatMsg } from "./chat-history";
 
-/** Assistant avatar: CSS crop of the left mark of the wide /logo.png, Sparkles fallback. */
+/** Assistant avatar: the supplied logo mark (/logo-mark.png), contained untouched;
+ *  Sparkles fallback if the asset is missing. */
 export function AiAvatar() {
   const [failed, setFailed] = useState(false);
   if (failed) {
@@ -20,14 +21,14 @@ export function AiAvatar() {
     );
   }
   return (
-    <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card dark:border-slate-700 sm:h-10 sm:w-10">
-      {/* eslint-disable-next-line @next/next/no-img-element -- CSS crop of the wide logo mark */}
+    <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-2xl border border-brand/15 bg-white shadow-card ring-1 ring-brand/10 dark:border-slate-700 dark:bg-slate-900 sm:h-10 sm:w-10">
+      {/* eslint-disable-next-line @next/next/no-img-element -- supplied logo mark, untouched */}
       <img
-        src="/logo.png"
+        src="/logo-mark.png"
         alt=""
         aria-hidden="true"
         onError={() => setFailed(true)}
-        className="absolute left-0 top-1/2 h-[96%] w-auto max-w-none -translate-y-1/2 select-none"
+        className="absolute inset-0 h-full w-full select-none object-contain p-1.5"
         draggable={false}
       />
     </span>
@@ -131,7 +132,7 @@ export default function ChatMessage({
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
-      className={cn("group flex gap-2.5 sm:gap-3", isUser && "flex-row-reverse")}
+      className={cn("group flex min-w-0 gap-2.5 sm:gap-3", isUser && "flex-row-reverse")}
     >
       {isUser ? <UserAvatar name={userName} /> : <AiAvatar />}
       <div
@@ -146,7 +147,7 @@ export default function ChatMessage({
       >
         <div
           className={cn(
-            "rounded-3xl px-4 py-3.5 sm:px-5 sm:py-4",
+            "min-w-0 overflow-hidden rounded-3xl px-4 py-3.5 sm:px-5 sm:py-4",
             isUser
               ? "rounded-tr-lg bg-brand text-white shadow-[0_8px_20px_-10px_rgba(109,74,255,.8)]"
               : msg.error
@@ -267,7 +268,7 @@ export default function ChatMessage({
                 type="button"
                 onClick={() => onFollowUp(f)}
                 disabled={busy}
-                className="rounded-full border border-brand/25 bg-white px-3 py-1.5 text-[13px] font-bold text-brand transition hover:bg-brand hover:text-white disabled:opacity-50 dark:border-brand/40 dark:bg-slate-900"
+                className="max-w-full break-words rounded-full border border-brand/25 bg-white px-3 py-1.5 text-left text-[13px] font-bold text-brand transition hover:bg-brand hover:text-white active:scale-[.97] disabled:opacity-50 dark:border-brand/40 dark:bg-slate-900"
               >
                 {f}
               </button>

@@ -1,4 +1,5 @@
-/* Original SVG illustration system — brand palette, professional flat style. */
+/* Original SVG illustration system — brand palette, professional flat style.
+   Each scene is distinct; never repeat the same illustration on one page. */
 const B = "#6D4AFF", L = "#9878FF", O = "#F97316", G = "#16A36A", Y = "#E9A23B", R = "#E05252", S = "#E8EAF2", D = "#171923";
 type P = { className?: string };
 const wrap = (cls: string | undefined, inner: React.ReactNode) => (
@@ -53,4 +54,45 @@ export const QrIllustration = ({ className }: P) => wrap(className, <>
   <rect x="84" y="86" width="30" height="30" rx="6" fill="none" stroke={D} strokeWidth="5" />
   <path d="M128 88h12v12h-12zM146 106h10v10h-10zM128 122h28" fill={O} />
   <rect x="90" y="132" width="60" height="10" rx="5" fill={B} />
+</>);
+
+export const DashboardIllustration = ({ className }: P) => wrap(className, <>
+  <rect x="30" y="24" width="180" height="132" rx="16" fill="#fff" stroke={S} strokeWidth="3" />
+  <rect x="30" y="24" width="180" height="26" rx="13" fill={B} /><circle cx="48" cy="37" r="5" fill="#fff" /><rect x="62" y="32" width="52" height="9" rx="4.5" fill="#fff" opacity=".75" />
+  <rect x="46" y="64" width="44" height="34" rx="9" fill="#EFEAFF" /><rect x="98" y="64" width="44" height="34" rx="9" fill="#FFF1E6" /><rect x="150" y="64" width="44" height="34" rx="9" fill="#E2F5EC" />
+  <path d="M46 132l28-18 24 10 30-22 26 8 40-24" stroke={O} strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+  <circle cx="194" cy="86" r="6" fill={G} />
+</>);
+export const TeamIllustration = ({ className }: P) => wrap(className, <>
+  <circle cx="120" cy="88" r="64" fill="#EFEAFF" />
+  <circle cx="88" cy="76" r="17" fill={B} /><path d="M58 126a30 22 0 0 1 60 0Z" fill={B} />
+  <circle cx="150" cy="76" r="17" fill={O} /><path d="M120 126a30 22 0 0 1 60 0Z" fill={O} />
+  <circle cx="119" cy="62" r="14" fill={D} /><path d="M94 108a25 19 0 0 1 50 0Z" fill={D} />
+  <rect x="84" y="134" width="72" height="9" rx="4.5" fill={S} />
+</>);
+export const InventoryIllustration = ({ className }: P) => wrap(className, <>
+  <rect x="34" y="40" width="172" height="10" rx="5" fill={S} /><rect x="34" y="96" width="172" height="10" rx="5" fill={S} /><rect x="34" y="148" width="172" height="10" rx="5" fill={S} />
+  <rect x="52" y="14" width="34" height="26" rx="5" fill={B} /><rect x="98" y="14" width="34" height="26" rx="5" fill={Y} /><rect x="144" y="14" width="34" height="26" rx="5" fill={G} />
+  <rect x="62" y="62" width="40" height="34" rx="6" fill={O} /><rect x="118" y="62" width="40" height="34" rx="6" fill="#EFEAFF" stroke={B} strokeWidth="3" />
+  <rect x="52" y="114" width="34" height="34" rx="6" fill="#EAF2FF" stroke={L} strokeWidth="3" /><rect x="104" y="114" width="34" height="34" rx="6" fill={B} /><rect x="156" y="114" width="34" height="34" rx="6" fill={R} />
+</>);
+export const LoyaltyIllustration = ({ className }: P) => wrap(className, <>
+  <rect x="40" y="42" width="160" height="100" rx="18" fill={B} /><rect x="40" y="42" width="160" height="30" rx="15" fill={D} opacity=".22" />
+  <path d="M120 118s-26-15-26-32a14 14 0 0 1 26-7 14 14 0 0 1 26 7c0 17-26 32-26 32Z" fill="#fff" />
+  <circle cx="66" cy="57" r="6" fill={Y} /><rect x="82" y="52" width="46" height="9" rx="4.5" fill="#fff" opacity=".8" />
+  <path d="M58 128h52" stroke="#fff" strokeWidth="7" strokeLinecap="round" opacity=".75" />
+</>);
+export const BranchIllustration = ({ className }: P) => wrap(className, <>
+  <path d="M120 84 62 52M120 84l58-32M120 84v44" stroke={S} strokeWidth="6" strokeLinecap="round" />
+  <circle cx="120" cy="84" r="17" fill={B} /><path d="M110 84a10 8 0 0 1 20 0Z" fill="#fff" />
+  <rect x="34" y="28" width="56" height="42" rx="11" fill="#FFF1E6" stroke={O} strokeWidth="3" /><path d="M46 52h32M46 62h20" stroke={O} strokeWidth="5" strokeLinecap="round" />
+  <rect x="150" y="28" width="56" height="42" rx="11" fill="#E2F5EC" stroke={G} strokeWidth="3" /><path d="M162 52h32M162 62h20" stroke={G} strokeWidth="5" strokeLinecap="round" />
+  <rect x="92" y="122" width="56" height="42" rx="11" fill="#EFEAFF" stroke={B} strokeWidth="3" /><path d="M104 146h32M104 156h20" stroke={B} strokeWidth="5" strokeLinecap="round" />
+</>);
+export const ShieldIllustration = ({ className }: P) => wrap(className, <>
+  <circle cx="120" cy="90" r="64" fill="#EFEAFF" />
+  <path d="M120 34l44 15v34c0 30-19 50-44 62-25-12-44-32-44-62V49Z" fill={B} />
+  <path d="M120 46l32 11v26c0 23-14 38-32 48-18-10-32-25-32-48V57Z" fill="#fff" opacity=".16" />
+  <path d="m99 91 15 15 29-31" stroke="#fff" strokeWidth="9" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+  <circle cx="52" cy="48" r="6" fill={O} /><circle cx="190" cy="130" r="7" fill={G} />
 </>);

@@ -14,7 +14,7 @@ function KpiTile({ kpi }: { kpi: AiKpi }) {
   const delta = kpi.deltaPercent;
   const up = delta !== null && delta >= 0;
   return (
-    <div className="min-w-0 rounded-2xl bg-canvas p-3.5 dark:bg-slate-800/60">
+    <div className="min-w-0 rounded-2xl border-t-[3px] border-brand/60 bg-canvas p-3.5 transition hover:bg-brand-soft/50 dark:bg-slate-800/60 dark:hover:bg-brand/10">
       <p className="truncate text-[11px] font-bold uppercase tracking-wide text-muted" title={kpi.label}>{kpi.label}</p>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="break-words font-display text-lg font-extrabold leading-tight text-ink dark:text-white sm:text-xl">
@@ -38,7 +38,7 @@ function ReportTable({ table }: { table: AiTable }) {
   const numericCol = table.columns.map((_, i) => table.rows.some((r) => isNumericCell(r[i])));
   return (
     <div>
-      <div className="max-h-[340px] overflow-auto rounded-2xl border border-slate-100 dark:border-slate-800">
+      <div className="max-h-[340px] overflow-auto overscroll-contain rounded-2xl border border-slate-100 dark:border-slate-800">
         <table className="w-full min-w-[340px] text-left text-sm">
           <thead>
             <tr>
@@ -83,7 +83,7 @@ export default function ReportCard({ report }: { report: AiReport }) {
     : [];
   const canExport = Boolean(report.table?.rows.length || report.kpis.length);
   return (
-    <div className="mt-3 min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card dark:border-slate-700/60 dark:bg-slate-900 sm:p-5">
+    <div className="mt-3 min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card dark:border-slate-700/60 dark:bg-slate-900 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="font-display text-[15px] font-extrabold leading-snug text-ink dark:text-white sm:text-base">{report.title}</h3>
@@ -99,13 +99,13 @@ export default function ReportCard({ report }: { report: AiReport }) {
       </div>
 
       {report.kpis.length > 0 && (
-        <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-2.5 min-[420px]:grid-cols-2 lg:grid-cols-4">
           {report.kpis.map((k, i) => <KpiTile key={i} kpi={k} />)}
         </div>
       )}
 
       {report.chart && points.length > 0 && (
-        <div className="mt-4 min-w-0">
+        <div className="mt-4 min-w-0 overflow-hidden">
           {report.chart.type === "line" ? <LineChart data={points} money={report.chart.money} height={170} />
             : report.chart.type === "donut" ? <Donut data={points} money={report.chart.money} />
             : <BarChart data={points} money={report.chart.money} height={170} />}

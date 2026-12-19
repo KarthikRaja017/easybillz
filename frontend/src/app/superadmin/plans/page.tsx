@@ -1,10 +1,11 @@
 "use client";
 import SuperAdminShell from "@/components/superadmin";
-import { CrudPage } from "@/components/crud";
+import { Tags } from "lucide-react";
+import { CrudPage, TONES } from "@/components/crud";
 export default function PlansPage() {
   return <SuperAdminShell title="Plans" sub="Starter ₹999 · Growth ₹1,999 · Pro ₹3,499 by default — fully configurable here. Annual = 10× monthly.">
     <CrudPage title="" resources={[{
-      key: "plans", label: "Plans", endpoint: "/superadmin/plans",
+      key: "plans", label: "Plans", endpoint: "/superadmin/plans", icon: Tags, tone: TONES.fuchsia, description: "Configurable tiers, limits and pricing.",
       emptyHint: "Create the Starter, Growth and Pro plans with branch and user limits.",
       fields: [
         { name: "name", label: "Plan name", required: true, placeholder: "Starter / Growth / Pro" },

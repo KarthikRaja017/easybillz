@@ -39,7 +39,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       out.push(
         <code
           key={key}
-          className="rounded-md bg-brand-soft px-1.5 py-0.5 font-mono text-[13px] font-semibold text-brand-deep dark:bg-brand/20 dark:text-brand-light"
+          className="break-all rounded-md bg-brand-soft px-1.5 py-0.5 font-mono text-[13px] font-semibold text-brand-deep dark:bg-brand/20 dark:text-brand-light"
         >
           {tok.slice(1, -1)}
         </code>,
@@ -54,7 +54,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
           href={href}
           target="_blank"
           rel="noreferrer noopener"
-          className="font-semibold text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand"
+          className="break-all font-semibold text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand"
         >
           {label}
         </a>,

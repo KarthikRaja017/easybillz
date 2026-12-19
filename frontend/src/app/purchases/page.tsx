@@ -1,8 +1,9 @@
 "use client";
 import Shell from "@/components/shell";
-import { CrudPage, type Resource } from "@/components/crud";
+import { BarChart3, ClipboardList, FileText, PackageCheck, Truck, Undo2, Wallet } from "lucide-react";
+import { CrudPage, TONES, type Resource } from "@/components/crud";
 const resources: Resource[] = [
-  { key: "suppliers", label: "Suppliers", endpoint: "/suppliers",
+  { key: "suppliers", label: "Suppliers", endpoint: "/suppliers", icon: Truck, tone: TONES.indigo, description: "Vendors for vegetables, dairy, meat and dry goods.",
     emptyHint: "Add vendors for vegetables, dairy, meat and dry goods.",
     fields: [
       { name: "name", label: "Supplier name", required: true },
@@ -13,7 +14,7 @@ const resources: Resource[] = [
     ],
     columns: [{ label: "Supplier", keys: ["name"] }, { label: "Contact", keys: ["contact_name", "contact_person", "phone"] },
       { label: "Phone", keys: ["phone"] }, { label: "Balance due", keys: ["balance_due", "outstanding", "balance"], format: "money" }] },
-  { key: "po", label: "Purchase Orders", endpoint: "/purchase-orders", branchScoped: true,
+  { key: "po", label: "Purchase Orders", endpoint: "/purchase-orders", icon: ClipboardList, tone: TONES.violet, description: "Orders placed with suppliers, tracked to delivery.", branchScoped: true,
     fields: [
       { name: "supplier_id", label: "Supplier", required: true, optionsFrom: "/suppliers" },
       { name: "expected_date", label: "Expected delivery", type: "date" },
@@ -23,7 +24,7 @@ const resources: Resource[] = [
     columns: [{ label: "PO", keys: ["po_number", "number", "id"] }, { label: "Supplier", keys: ["supplier_name", "supplier_id"] },
       { label: "Total", keys: ["total", "total_amount"], format: "money" }, { label: "Status", keys: ["status"], format: "badge" },
       { label: "Expected", keys: ["expected_date"], format: "date" }] },
-  { key: "grn", label: "Goods Receipt (GRN)", endpoint: "/grn", branchScoped: true,
+  { key: "grn", label: "Goods Receipt (GRN)", endpoint: "/grn", icon: PackageCheck, tone: TONES.emerald, description: "Goods received against purchase orders.", branchScoped: true,
     fields: [
       { name: "purchase_order_id", label: "Purchase order ID", hint: "Optional — link to a PO if this delivery is against one." },
       { name: "supplier_id", label: "Supplier", required: true, optionsFrom: "/suppliers" },
@@ -33,7 +34,7 @@ const resources: Resource[] = [
     columns: [{ label: "GRN", keys: ["grn_number", "number", "id"] }, { label: "Supplier", keys: ["supplier_name", "supplier_id"] },
       { label: "Total", keys: ["total", "total_amount"], format: "money" },
       { label: "Received", keys: ["created_at", "received_at"], format: "date" }] },
-  { key: "invoices", label: "Purchase Invoices", endpoint: "/purchase-invoices", branchScoped: true,
+  { key: "invoices", label: "Purchase Invoices", endpoint: "/purchase-invoices", icon: FileText, tone: TONES.sky, description: "Supplier bills with due dates and payment status.", branchScoped: true,
     fields: [
       { name: "supplier_id", label: "Supplier", required: true, optionsFrom: "/suppliers" },
       { name: "invoice_number", label: "Invoice number", required: true },
@@ -44,7 +45,7 @@ const resources: Resource[] = [
     columns: [{ label: "Invoice", keys: ["invoice_number"] }, { label: "Supplier", keys: ["supplier_name", "supplier_id"] },
       { label: "Amount", keys: ["total", "amount"], format: "money" }, { label: "Due", keys: ["due_date"], format: "date" },
       { label: "Status", keys: ["status"], format: "badge" }] },
-  { key: "payments", label: "Supplier Payments", endpoint: "/supplier-payments",
+  { key: "payments", label: "Supplier Payments", endpoint: "/supplier-payments", icon: Wallet, tone: TONES.emerald, description: "Payments made to suppliers, with references.",
     fields: [
       { name: "supplier_id", label: "Supplier", required: true, optionsFrom: "/suppliers" },
       { name: "amount", label: "Amount (₹)", type: "number", step: "0.01", required: true },
@@ -53,7 +54,7 @@ const resources: Resource[] = [
     ],
     columns: [{ label: "Supplier", keys: ["supplier_name", "supplier_id"] }, { label: "Amount", keys: ["amount"], format: "money" },
       { label: "Method", keys: ["method"], format: "badge" }, { label: "When", keys: ["created_at", "paid_at"], format: "date" }] },
-  { key: "returns", label: "Purchase Returns", endpoint: "/purchase-returns", branchScoped: true,
+  { key: "returns", label: "Purchase Returns", endpoint: "/purchase-returns", icon: Undo2, tone: TONES.amber, description: "Stock sent back to suppliers and its value.", branchScoped: true,
     fields: [
       { name: "supplier_id", label: "Supplier", required: true, optionsFrom: "/suppliers" },
       { name: "total", label: "Return value (₹)", type: "number", step: "0.01", aliases: ["amount"] },
@@ -61,7 +62,7 @@ const resources: Resource[] = [
     ],
     columns: [{ label: "Supplier", keys: ["supplier_name", "supplier_id"] }, { label: "Value", keys: ["total", "amount"], format: "money" },
       { label: "Reason", keys: ["reason"] }, { label: "When", keys: ["created_at"], format: "date" }] },
-  { key: "compare", label: "Price Comparison", endpoint: "/suppliers/price-comparison", readOnly: true,
+  { key: "compare", label: "Price Comparison", endpoint: "/suppliers/price-comparison", icon: BarChart3, tone: TONES.cyan, description: "Same ingredient, every supplier's last price side by side.", readOnly: true,
     emptyHint: "Record purchase prices from multiple suppliers to compare here.",
     fields: [], columns: [
       { label: "Ingredient", keys: ["ingredient_name", "name"] }, { label: "Supplier", keys: ["supplier_name", "supplier"] },

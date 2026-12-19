@@ -2,7 +2,7 @@
 import Link from "next/link"; import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form"; import { zodResolver } from "@hookform/resolvers/zod"; import { z } from "zod";
-import { Eye, EyeOff, LogIn } from "lucide-react";
+import { Eye, EyeOff, LogIn, Lock, Mail } from "lucide-react";
 import AuthShell from "@/components/auth-shell";
 import { Button, FieldError, Input, Label } from "@/components/ui";
 import { Notice } from "@/components/crud";
@@ -28,16 +28,16 @@ export default function LoginPage() {
   };
   return <AuthShell title="Welcome back" sub="Log in to your restaurant dashboard.">
     {error && <Notice msg={error} tone="error" />}
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-      <div><Label>Email address</Label><Input type="email" autoComplete="email" placeholder="you@restaurant.in" {...register("email")} /><FieldError msg={errors.email?.message} /></div>
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      <div><Label>Email address</Label><div className="relative"><Mail className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" /><Input type="email" autoComplete="email" placeholder="you@restaurant.in" className="h-12 pl-11" {...register("email")} /></div><FieldError msg={errors.email?.message} /></div>
       <div><div className="flex items-center justify-between"><Label>Password</Label>
         <Link href="/forgot-password" className="mb-1.5 text-[13px] font-bold text-brand hover:underline">Forgot password?</Link></div>
-        <div className="relative"><Input type={show ? "text" : "password"} autoComplete="current-password" placeholder="••••••••" className="pr-11" {...register("password")} />
+        <div className="relative"><Lock className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" /><Input type={show ? "text" : "password"} autoComplete="current-password" placeholder="Your password" className="h-12 pl-11 pr-11" {...register("password")} />
           <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-brand">
             {show ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}</button></div>
         <FieldError msg={errors.password?.message} /></div>
       <Button type="submit" size="lg" className="w-full" loading={isSubmitting}><LogIn className="h-5 w-5" /> Log in</Button>
     </form>
-    <p className="mt-6 text-center text-sm text-muted">New to EasyBillz? <Link href="/register" className="font-bold text-brand hover:underline">Create your restaurant</Link></p>
+    <p className="mt-5 text-center text-sm text-muted">New to EasyBillz? <Link href="/register" className="font-bold text-brand hover:underline">Create your restaurant</Link></p>
   </AuthShell>;
 }

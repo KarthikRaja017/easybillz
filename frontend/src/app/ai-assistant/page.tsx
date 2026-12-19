@@ -6,7 +6,7 @@ import {
   TrendingUp, Users, UtensilsCrossed, Wallet, X,
 } from "lucide-react";
 import Shell from "@/components/shell";
-import { Badge, Button, Card, PageHead, Spinner } from "@/components/ui";
+import { Badge, Button, Card, Spinner } from "@/components/ui";
 import { ChartIllustration } from "@/components/illustrations";
 import ChatMessage from "@/components/ai/chat-message";
 import HistoryPanel from "@/components/ai/history-panel";
@@ -456,22 +456,26 @@ export default function AiAssistantPage() {
 
   return (
     <Shell>
-      <PageHead
-        title="AI Assistant"
-        sub="Chat with your restaurant's own data — revenue, profit, stock, food cost and wastage. Follow-ups like “and last month?” just work."
-        action={
-          <div className="flex max-w-full flex-wrap items-center gap-2">
-            {badge}
-            <Button variant="outline" size="sm" onClick={newChat} disabled={busy || msgs.length === 0}>
-              <Plus className="h-4 w-4" /> New chat
-            </Button>
-          </div>
-        }
-      />
+      {/* Compact header: every saved pixel goes to the chat, so the page itself never scrolls */}
+      <div className="mx-auto mb-3 flex w-full max-w-6xl flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand to-fuchsia-500 text-white shadow-[0_8px_20px_-8px_rgba(109,74,255,.8)]">
+          <Sparkles className="h-5 w-5" />
+        </span>
+        <div className="min-w-0 flex-1 basis-44">
+          <h1 className="font-display text-xl font-extrabold leading-tight tracking-tight text-ink dark:text-white sm:text-2xl">AI Assistant</h1>
+          <p className="truncate text-[13px] text-muted">Chat with your restaurant&apos;s own data — follow-ups like “and last month?” just work.</p>
+        </div>
+        <div className="flex max-w-full flex-wrap items-center gap-2">
+          {badge}
+          <Button variant="outline" size="sm" className="hidden sm:inline-flex" onClick={newChat} disabled={busy || msgs.length === 0}>
+            <Plus className="h-4 w-4" /> New chat
+          </Button>
+        </div>
+      </div>
 
-      <Card className="mx-auto flex h-[min(76dvh,820px)] min-h-[540px] w-full max-w-6xl overflow-hidden">
+      <Card className="mx-auto flex h-[calc(100dvh-254px)] min-h-[460px] sm:h-[calc(100dvh-226px)] w-full max-w-6xl overflow-hidden">
         {/* Desktop history sidebar */}
-        <aside className="hidden w-[272px] shrink-0 border-r border-slate-100 bg-canvas/60 dark:border-slate-800 dark:bg-slate-900/60 lg:block">
+        <aside className="hidden w-[272px] shrink-0 border-r border-slate-100 bg-gradient-to-b from-brand-soft/50 via-canvas/60 to-orange-50/40 dark:border-slate-800 dark:from-brand/10 dark:via-slate-900/60 dark:to-slate-900/60 lg:block">
           {historyPanel}
         </aside>
 
@@ -501,13 +505,13 @@ export default function AiAssistantPage() {
           </div>
 
           {/* Messages */}
-          <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-5 sm:px-6">
+          <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth">
+            <div className="mx-auto w-full min-w-0 max-w-3xl space-y-5 px-3.5 py-5 sm:px-6">
               {!loaded ? (
                 <Spinner label="Opening your chats…" />
               ) : msgs.length === 0 ? (
                 <div className="flex flex-col items-center py-2 text-center">
-                  <ChartIllustration className="h-32 w-48 sm:h-36 sm:w-52" />
+                  <ChartIllustration className="h-24 w-40 sm:h-28 sm:w-44" />
                   <h2 className="mt-2 font-display text-xl font-extrabold text-ink dark:text-white sm:text-2xl">
                     {firstName
                       ? `Hi ${firstName}, what shall we check today?`
@@ -517,9 +521,9 @@ export default function AiAssistantPage() {
                     Answers come from your live orders, inventory and expenses — never made up.
                     Type <b className="text-ink dark:text-white">“export this”</b> after any report to download it as CSV.
                   </p>
-                  <div className="mt-6 grid w-full gap-3 text-left sm:grid-cols-2 xl:grid-cols-3">
+                  <div className="mt-5 grid w-full gap-3 text-left sm:grid-cols-2 xl:grid-cols-3">
                     {serverSuggestions.length > 0 && (
-                      <div className="rounded-2xl border border-brand/20 bg-brand-soft/50 p-3.5 dark:border-brand/30 dark:bg-brand/10">
+                      <div className="rounded-2xl border border-brand/25 bg-gradient-to-br from-brand-soft/80 to-fuchsia-50 p-3.5 transition hover:-translate-y-0.5 hover:shadow-card dark:border-brand/30 dark:from-brand/15 dark:to-slate-800/40">
                         <p className="flex items-center gap-2 text-[13px] font-extrabold text-ink dark:text-white">
                           <span className="grid h-7 w-7 place-items-center rounded-lg bg-brand-soft text-brand">
                             <Sparkles className="h-4 w-4" />
@@ -539,7 +543,7 @@ export default function AiAssistantPage() {
                     {GROUPS.map((g) => {
                       const Icon = g.icon;
                       return (
-                        <div key={g.title} className="rounded-2xl border border-slate-100 bg-canvas/60 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+                        <div key={g.title} className="min-w-0 rounded-2xl border border-slate-100 bg-canvas/60 p-3.5 transition hover:-translate-y-0.5 hover:border-brand/25 hover:bg-white hover:shadow-card dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800/70">
                           <p className="flex items-center gap-2 text-[13px] font-extrabold text-ink dark:text-white">
                             <span className={cn("grid h-7 w-7 place-items-center rounded-lg", g.color)}>
                               <Icon className="h-4 w-4" />
@@ -591,7 +595,7 @@ export default function AiAssistantPage() {
                   scrollToBottom(true);
                 }}
                 aria-label="Scroll to latest message"
-                className="absolute bottom-32 left-1/2 z-10 grid h-9 w-9 -translate-x-1/2 place-items-center rounded-full border border-slate-200 bg-white text-muted shadow-pop transition hover:text-brand dark:border-slate-700 dark:bg-slate-900"
+                className="absolute bottom-36 left-1/2 z-10 sm:bottom-40 grid h-9 w-9 -translate-x-1/2 place-items-center rounded-full border border-slate-200 bg-white text-muted shadow-pop transition hover:text-brand dark:border-slate-700 dark:bg-slate-900"
               >
                 <ArrowDown className="h-4 w-4" />
               </motion.button>
@@ -599,13 +603,13 @@ export default function AiAssistantPage() {
           </AnimatePresence>
 
           {/* Quick suggestions + composer */}
-          <div className="shrink-0 px-3 pb-3 pt-1 sm:px-5 sm:pb-4">
+          <div className="shrink-0 border-t border-slate-100 bg-white/80 px-3 pb-3 pt-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80 sm:px-5 sm:pb-4">
             <div className="mx-auto w-full max-w-3xl">
               {msgs.length > 0 && !busy && (
-                <div className="no-scrollbar flex gap-2 overflow-x-auto pb-2.5">
+                <div className="no-scrollbar flex gap-2 overflow-x-auto overscroll-x-contain pb-2.5">
                   {chipRow.map((q) => (
                     <button key={q} type="button" onClick={() => void ask(q)}
-                      className="whitespace-nowrap rounded-full bg-brand-soft px-3.5 py-2 text-[13px] font-bold text-brand transition hover:bg-brand hover:text-white dark:bg-brand/20">
+                      className="shrink-0 whitespace-nowrap rounded-full bg-brand-soft px-3.5 py-2 text-[13px] font-bold text-brand transition hover:bg-brand hover:text-white active:scale-[.97] dark:bg-brand/20">
                       {q}
                     </button>
                   ))}
@@ -613,7 +617,7 @@ export default function AiAssistantPage() {
               )}
               <form
                 onSubmit={(e) => { e.preventDefault(); void ask(input); }}
-                className="flex items-end gap-2 rounded-[26px] border border-slate-200 bg-white p-2 pl-4 shadow-card transition focus-within:border-brand/60 focus-within:ring-4 focus-within:ring-brand/10 dark:border-slate-700 dark:bg-slate-900"
+                className="flex items-end gap-2 rounded-[26px] border border-slate-200 bg-white p-2 pl-4 shadow-[0_12px_32px_-16px_rgba(109,74,255,.45)] transition focus-within:border-brand/60 focus-within:ring-4 focus-within:ring-brand/10 dark:border-slate-700 dark:bg-slate-900"
               >
                 <textarea
                   ref={inputRef}
@@ -629,7 +633,7 @@ export default function AiAssistantPage() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void ask(input); }
                   }}
-                  className="max-h-[160px] min-h-[44px] flex-1 resize-none bg-transparent py-2.5 text-[15px] leading-relaxed text-ink outline-none placeholder:text-slate-400 dark:text-slate-100"
+                  className="max-h-[160px] min-h-[44px] min-w-0 flex-1 resize-none overflow-y-auto overscroll-contain bg-transparent py-2.5 text-[15px] leading-relaxed text-ink outline-none placeholder:text-slate-400 dark:text-slate-100"
                 />
                 {busy ? (
                   <button
@@ -661,7 +665,7 @@ export default function AiAssistantPage() {
         </div>
       </Card>
 
-      <p className="mx-auto mt-4 max-w-6xl text-center text-xs text-muted">
+      <p className="mx-auto mt-3 max-w-6xl px-2 text-center text-xs leading-relaxed text-muted">
         The assistant answers from your restaurant&apos;s data only, for the branch selected above.
         If a number isn&apos;t in your data yet, it will say so instead of guessing.
       </p>
@@ -695,7 +699,7 @@ export default function AiAssistantPage() {
                   <X className="h-5 w-5" />
                 </button>
               </div>
-              <div className="min-h-0 flex-1">{historyPanel}</div>
+              <div className="min-h-0 flex-1 overflow-hidden">{historyPanel}</div>
             </motion.aside>
           </div>
         )}

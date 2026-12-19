@@ -40,13 +40,13 @@ export default function HistoryPanel({ conversations, activeId, busy, onNew, onS
           type="button"
           onClick={onNew}
           disabled={busy}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand px-4 py-2.5 text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgba(109,74,255,.7)] transition hover:bg-brand-deep active:scale-[.98] disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-brand to-brand-light px-4 py-2.5 text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgba(109,74,255,.7)] transition hover:brightness-110 active:scale-[.98] disabled:opacity-50"
         >
           <Plus className="h-4 w-4" /> New chat
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
         {groups.length === 0 ? (
           <div className="px-3 py-8 text-center">
             <MessageSquare className="mx-auto h-6 w-6 text-slate-300 dark:text-slate-600" />
@@ -74,10 +74,10 @@ export default function HistoryPanel({ conversations, activeId, busy, onNew, onS
                         disabled={busy && !active}
                         aria-current={active ? "true" : undefined}
                         className={cn(
-                          "w-full rounded-xl px-2.5 py-2 pr-9 text-left transition disabled:opacity-50",
+                          "relative w-full overflow-hidden rounded-xl py-2 pl-3.5 pr-9 text-left transition disabled:opacity-50",
                           active
-                            ? "bg-brand-soft dark:bg-brand/20"
-                            : "hover:bg-canvas dark:hover:bg-slate-800/70",
+                            ? "bg-brand-soft shadow-[inset_3px_0_0_#6D4AFF] dark:bg-brand/20"
+                            : "hover:bg-white hover:shadow-card dark:hover:bg-slate-800/70",
                         )}
                       >
                         <span

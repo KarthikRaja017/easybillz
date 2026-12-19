@@ -1,12 +1,13 @@
 "use client";
 import Shell from "@/components/shell";
-import { CrudPage } from "@/components/crud";
+import { Building2 } from "lucide-react";
+import { CrudPage, TONES } from "@/components/crud";
 import { Badge } from "@/components/ui";
 import { str } from "@/lib/utils";
 export default function BranchesPage() {
   return <Shell><CrudPage title="Branches" sub="Every outlet under your organisation. Switch the active branch anytime from the header."
     resources={[{
-      key: "branches", label: "Branches", endpoint: "/branches",
+      key: "branches", label: "Branches", endpoint: "/branches", icon: Building2, tone: TONES.sky, description: "Every outlet under your organisation.",
       emptyHint: "Your first branch is created at registration — add more as you grow.",
       fields: [
         { name: "name", label: "Branch name", required: true, placeholder: "e.g. Anna Nagar" },

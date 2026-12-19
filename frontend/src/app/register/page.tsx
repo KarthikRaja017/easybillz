@@ -41,9 +41,9 @@ export default function RegisterPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Registration failed"); }
   };
   const F = ({ label, name, ...p }: { label: string; name: keyof Form } & React.InputHTMLAttributes<HTMLInputElement>) => (
-    <div><Label>{label}</Label><Input {...p} {...register(name)} /><FieldError msg={errors[name]?.message as string | undefined} /></div>);
+    <div><Label>{label}</Label><Input className="h-12" {...p} {...register(name)} /><FieldError msg={errors[name]?.message as string | undefined} /></div>);
   return <AuthShell wide title="Create your restaurant" sub="Three quick steps — organisation, owner account and your first branch.">
-    <ol className="mb-7 flex items-center gap-2">{STEPS.map((s, i) => <li key={s.label} className="flex flex-1 items-center gap-2">
+    <ol className="mb-6 flex items-center gap-2">{STEPS.map((s, i) => <li key={s.label} className="flex flex-1 items-center gap-2">
       <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-extrabold transition",
         i < step ? "bg-success text-white" : i === step ? "bg-brand text-white" : "bg-slate-100 text-muted dark:bg-slate-800")}>
         {i < step ? <Check className="h-4 w-4" /> : <s.icon className="h-4 w-4" />}</span>
@@ -51,16 +51,16 @@ export default function RegisterPage() {
       {i < 2 && <span className={cn("h-1 flex-1 rounded-full", i < step ? "bg-success" : "bg-slate-100 dark:bg-slate-800")} />}
     </li>)}</ol>
     {error && <Notice msg={error} tone="error" />}
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       {step === 0 && <>
         <F label="Restaurant / organisation name *" name="organization_name" placeholder="e.g. Spice Route Restaurants" />
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           <F label="Cuisine type" name="cuisine" placeholder="e.g. South Indian, Café" />
           <F label="GSTIN (optional)" name="gstin" placeholder="22AAAAA0000A1Z5" />
         </div></>}
       {step === 1 && <>
         <F label="Your full name *" name="owner_name" placeholder="Owner name" autoComplete="name" />
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           <F label="Email *" name="email" type="email" placeholder="you@restaurant.in" autoComplete="email" />
           <F label="Phone *" name="phone" type="tel" placeholder="+91 98765 43210" autoComplete="tel" />
         </div>
@@ -68,18 +68,18 @@ export default function RegisterPage() {
       {step === 2 && <>
         <F label="Branch name *" name="branch_name" placeholder="e.g. Anna Nagar" />
         <F label="Address" name="address" placeholder="Street, area" />
-        <div className="grid gap-5 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           <F label="City *" name="city" placeholder="Chennai" /><F label="State" name="state" placeholder="Tamil Nadu" /><F label="PIN code" name="pincode" placeholder="600040" />
         </div>
-        <div><Label>Plan</Label><Select {...register("plan")}>
+        <div><Label>Plan</Label><Select className="h-12" {...register("plan")}>
           <option value="starter">Starter — ₹999/month</option><option value="growth">Growth — ₹1,999/month</option><option value="pro">Pro — ₹3,499/month</option>
-        </Select><p className="mt-1 text-xs text-muted">You can change plans anytime. Payment is collected once your gateway is configured.</p></div></>}
+        </Select><p className="tnum mt-1.5 text-xs text-muted">Starter ₹999 · Growth ₹1,999 · Pro ₹3,499 per month. Annual billing is 10× monthly. Change plans anytime; payment is collected once your gateway is configured.</p></div></>}
       <div className="flex gap-3 pt-1">
         {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}><ArrowLeft className="h-4 w-4" /> Back</Button>}
         {step < 2 ? <Button type="button" className="flex-1" size="lg" onClick={next}>Continue <ArrowRight className="h-4 w-4" /></Button>
           : <Button type="submit" className="flex-1" size="lg" loading={isSubmitting}>Create my restaurant <Check className="h-4 w-4" /></Button>}
       </div>
     </form>
-    <p className="mt-6 text-center text-sm text-muted">Already have an account? <Link href="/login" className="font-bold text-brand hover:underline">Log in</Link></p>
+    <p className="mt-5 text-center text-sm text-muted">Already have an account? <Link href="/login" className="font-bold text-brand hover:underline">Log in</Link></p>
   </AuthShell>;
 }

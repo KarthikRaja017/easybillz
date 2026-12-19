@@ -1,12 +1,13 @@
 "use client";
 import Shell from "@/components/shell";
-import { CrudPage } from "@/components/crud";
+import { TicketPercent } from "lucide-react";
+import { CrudPage, TONES } from "@/components/crud";
 import { Badge } from "@/components/ui";
 import { num, str } from "@/lib/utils";
 export default function CouponsPage() {
   return <Shell><CrudPage title="Coupons" sub="Discount codes for POS and QR ordering — with usage limits and validity."
     resources={[{
-      key: "coupons", label: "Coupons", endpoint: "/coupons",
+      key: "coupons", label: "Coupons", endpoint: "/coupons", icon: TicketPercent, tone: TONES.fuchsia, description: "Discount codes for POS and QR ordering.",
       emptyHint: "Create a welcome offer like WELCOME10 to bring first-time guests back.",
       fields: [
         { name: "code", label: "Coupon code", required: true, placeholder: "WELCOME10" },
@@ -23,7 +24,7 @@ export default function CouponsPage() {
         { label: "Code", render: (r) => <Badge tone="violet">{str(r, ["code"])}</Badge> },
         { label: "Discount", render: (r) => str(r, ["discount_type"], "percent") === "percent" ? `${num(r, ["discount_value", "value"])}% off` : `₹${num(r, ["discount_value", "value"])} off` },
         { label: "Min order", keys: ["min_order_amount"], format: "money" },
-        { label: "Used", keys: ["used_count", "usage_count"] },
+        { label: "Used", keys: ["used_count", "usage_count"], format: "number" },
         { label: "Valid until", keys: ["valid_until", "expires_at"], format: "date" },
         { label: "Active", keys: ["is_active"], format: "bool" },
       ],
